@@ -100,10 +100,10 @@ and set `PUBLIC_URL=https://trials.example.com`. For a quick trial from a laptop
 
 ```bash
 # OAuth: run /mcp inside Claude Code afterwards and pick "Authenticate"
-claude mcp add --transport http trial-conduct https://trials.example.com/mcp
+claude mcp add --transport http trial-conduct-mcp https://trials.example.com/mcp
 
 # or a static token
-claude mcp add --transport http trial-conduct https://trials.example.com/mcp --header "Authorization: Bearer $MCP_TOKEN"
+claude mcp add --transport http trial-conduct-mcp https://trials.example.com/mcp --header "Authorization: Bearer $MCP_TOKEN"
 ```
 
 **Claude API** (MCP connector): pass the server in `mcp_servers` with

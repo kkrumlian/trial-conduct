@@ -47,7 +47,7 @@ def payload(result):
 
 async def exercise(s, init, unblinded, label):
     info, version = attr(init, "server_info", "serverInfo"), attr(init, "protocol_version", "protocolVersion")
-    check(info.name == "trial-conduct", f"{label}: initialize -> {info.name} {info.version}, protocol {version}")
+    check(info.name == "trial-conduct-mcp", f"{label}: initialize -> {info.name} {info.version}, protocol {version}")
     names = {t.name for t in (await s.list_tools()).tools}
     check(len(names) == (15 if unblinded else 12) and (UNBLINDING <= names) == unblinded,
           f"{label}: tools/list has {len(names)} tools, unblinding tools {'present' if unblinded else 'absent'}")

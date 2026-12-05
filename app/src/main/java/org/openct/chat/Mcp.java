@@ -175,7 +175,7 @@ final class Mcp {
         String asked = params.path("protocolVersion").asText("");
         ObjectNode r = M.createObjectNode().put("protocolVersion", VERSIONS.contains(asked) ? asked : VERSIONS.get(0));
         r.putObject("capabilities").putObject("tools").put("listChanged", false);
-        r.putObject("serverInfo").put("name", "trial-conduct").put("title", "Trial Conduct").put("version", VERSION);
+        r.putObject("serverInfo").put("name", "trial-conduct-mcp").put("title", "Trial Conduct").put("version", VERSION);
         r.put("instructions", instructions(p, study));
         App.log("mcp: " + p.user() + " (" + p.role() + ", " + p.via() + ") connected: "
                 + params.path("clientInfo").path("name").asText("?") + " " + params.path("clientInfo").path("version").asText("") + ", protocol " + r.get("protocolVersion").asText());

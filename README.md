@@ -102,7 +102,7 @@ Settings, deployment and the data bundle: [app/README.md](app/README.md).
 Put the app behind HTTPS, set `PUBLIC_URL`, then add `https://<your-host>/mcp` as a custom connector. Claude Code:
 
 ```bash
-claude mcp add --transport http trial-conduct https://<your-host>/mcp
+claude mcp add --transport http trial-conduct-mcp https://<your-host>/mcp
 ```
 
 Sign-in options, blinded access and step-by-step instructions for Claude and ChatGPT: [app/MCP.md](app/MCP.md).
