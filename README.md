@@ -16,8 +16,7 @@ The project is split across two git repositories:
 
 - **[trial-conduct-core](https://github.com/kkrumlian/trial-conduct-core)**: the model. Ontology, rules, Cypher
   queries, importers, synthetic data and the validation suite.
-- **trial-conduct** (this one): the Java web app (`app/`), the Python MCP server (`agent/`, kept for parity tests)
-  and the deploy files. It mounts the core as a git submodule at `core/`, pinned to one
+- **trial-conduct** (this one): the Java web app (`app/`), which includes the MCP server, and the deploy files. It mounts the core as a git submodule at `core/`, pinned to one
   core commit, so every app release records exactly which core version it used.
 
 ```bash
@@ -61,8 +60,6 @@ git add core && git commit -m "Update core to <short sha>"
   - an **ODM files tab** with the source files exactly as received;
   - a **remote MCP server**, `trial-conduct-mcp`, at `/mcp` (Streamable HTTP), so people can add Trial Conduct as a
     connector in Claude, ChatGPT or Claude Code, with OAuth sign-in (or bearer tokens) and **blinded and unblinded users**.
-- **A local MCP server** (`agent/`, Python, stdio) with the same 15 tools against your own ArcadeDB server, for
-  development and as the reference the Java tools are tested against.
 - **A validation suite** (`core/validation/`): reasoner consistency, quality budgets, a failing and a passing test for every
   rule, competency questions, and coverage notes for each standard.
 
@@ -132,7 +129,7 @@ python3 synth/verify.py        # every rule must find exactly the planted proble
 ```
 
 Browse in ArcadeDB Studio at http://localhost:2480 (user root), database `trialconduct`, query language Cypher.
-To connect the Python MCP server to Claude Code or Claude Desktop, see [agent/README.md](agent/README.md).
+To connect Claude Code, Claude or ChatGPT to the app's MCP server, see [app/MCP.md](app/MCP.md).
 
 ### Load your own protocol and data
 
@@ -176,7 +173,6 @@ Paths under `core/` come from the trial-conduct-core submodule.
 | `core/examples/`, `core/queries/` | small fictional sample study, SPARQL queries |
 | `core/fixtures/` | public examples used in tests: HL7 Vulcan IG resources, CDISC USDM 4 LZZT example and schema, FHIR AdverseEvent IG example |
 | `app/` | Java web app with embedded ArcadeDB, chat, Graph and ODM tabs, remote MCP: [app/README.md](app/README.md), [app/MCP.md](app/MCP.md) |
-| `agent/` | Python MCP server (stdio), smoke test, end-to-end test of the app's `/mcp`: [agent/README.md](agent/README.md) |
 
 ## Status (2026-12-04)
 
@@ -189,7 +185,7 @@ What has been checked:
 - Synthetic study: all 70 checks (69 rules plus a business-key check) find exactly what was planted.
 - USDM 4: CDISC's LZZT pilot loads (13 visits, 186 scheduled activities) and passes every design rule; exports
   validate against CDISC's USDM 4.0.0 schema and round trips lose nothing.
-- The Java app's 15 tools return the same output as the Python tools on the same data.
+- The Java app's 15 tools were checked to return the same output as the earlier Python MCP server on the same data.
 - Claude Code connects to the app's `/mcp` on localhost through the OAuth sign-in.
 
 Known limits:

@@ -13,8 +13,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The read-only tools the model can call. Ported from agent/ct_mcp_server.py with the same Cypher, so Claude
- * (through MCP) and ChatGPT (through this app) get the same answers from the same graph.
+ * The read-only tools the model can call, shared by the chat page and the /mcp server, so Claude and ChatGPT
+ * get the same answers from the same graph.
  */
 public final class Tools {
     public static final String INSTRUCTIONS = """

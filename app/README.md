@@ -7,8 +7,8 @@ and other MCP clients. One Java process holds everything:
   its native Cypher engine. The database lives in `DATA_DIR/graph`.
 - **Study data loads on first start** from a bundle inside the jar (`src/main/resources/bundle/ct-graph.json.gz`).
   An empty database is filled automatically (about 5 s); later starts skip the load.
-- **15 read-only tools** (`Tools.java`), ported from `agent/ct_mcp_server.py` with the same Cypher. Tested to return
-  identical output to the Python tools on the same data. Tool queries run in transactions that are always rolled back.
+- **15 read-only tools** (`Tools.java`), ported from the earlier Python MCP server with the same Cypher and checked to
+  return identical output on the same data. Tool queries run in transactions that are always rolled back.
 - **OpenAI function calling** (Chat Completions): the model picks tools, the app runs them and streams each step to the page.
 - **Chat page** with the lookups behind every answer, protected by a login when `APP_PASSWORD` is set.
 - **Graph tab**: one subject's records as a graph (rings = hops from the subject) and each rule finding replayed

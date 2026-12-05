@@ -123,7 +123,7 @@ public final class Db implements AutoCloseable {
         return ((Number) v).longValue();
     }
 
-    /** Same conversions as the Python server's _clean(): dates to ISO strings, floats to 2 decimals, graph objects to maps. */
+    /** Same conversions as the earlier Python MCP server's _clean(): dates to ISO strings, floats to 2 decimals, graph objects to maps. */
     static Object clean(Object v) {
         if (v == null) return null;
         if (v instanceof CypherTemporalValue t) return t.toString();

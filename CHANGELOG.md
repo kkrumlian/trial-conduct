@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **Removed `agent/`, the Python stdio MCP server.** The Java app's built-in `trial-conduct-mcp` server at `/mcp`
+  replaces it. Gone with it: `agent/smoke_test.py` and `agent/remote_mcp_test.py` (the end-to-end test of `/mcp`
+  with the official MCP Python client); `app/MCP.md` now points to `curl` and MCP Inspector for checks.
 - **The remote MCP server is now called `trial-conduct-mcp`** (its `serverInfo` name, the docs and
   `agent/remote_mcp_test.py`). Clients that check the name need updating.
 - **Fixed: the OAuth sign-in page did nothing after "Sign in and allow" or "Cancel" in Chrome.** Its CSP had

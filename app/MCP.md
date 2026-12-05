@@ -9,7 +9,6 @@ leaves your server except as tool results sent to the client the person connecte
 - **Tools:** the 15 tools in `Tools.java`, all marked read-only. Blinded connections get 12 (see below).
 - **No OpenAI key needed.** Leave `OPENAI_API_KEY` unset for an MCP-only deployment: the chat page says it's off,
   and the Graph and ODM files tabs and `/mcp` keep working.
-- The Python server (`agent/ct_mcp_server.py`, stdio) stays for local development against an ArcadeDB server.
 
 ## Sign-in: OAuth or a token
 
@@ -67,7 +66,7 @@ check yours before relying on blinded access.
 | `MCP_SIGNING_KEY` | (generated in `DATA_DIR`) | key for client IDs and tokens; changing it signs everyone out |
 | `MCP_ALLOW_ANONYMOUS` | `false` | allow `/mcp` with no sign-in (blinded); local testing only |
 | `MCP_ALLOWED_ORIGINS` | (none) | extra browser origins allowed to call `/mcp` (same origin and localhost are always allowed) |
-| `CT_STUDY` | (none) | default study for tools that take a `study`, as in the Python server; also the page's default study |
+| `CT_STUDY` | (none) | default study for tools that take a `study`; also the page's default study |
 
 A connector can also pick its own default study by adding it to the URL: `https://trials.example.com/mcp?study=SYN-NEURO-301`.
 
@@ -128,11 +127,6 @@ All tools are marked read-only, so ChatGPT shouldn't ask for confirmation before
 ```bash
 # what the server says about itself
 curl -s https://trials.example.com/.well-known/oauth-protected-resource/mcp
-
-# a full check with the official MCP Python client: tokens, blinding, and the OAuth flow a connector runs
-python agent/remote_mcp_test.py https://trials.example.com/mcp \
-    --token "$MCP_TOKEN" --unblinded-token "$MCP_TOKEN_UNBLINDED" \
-    --user cra:<password> --unblinded-user admin:<password>
 ```
 
 MCP Inspector works too: `npx @modelcontextprotocol/inspector`, transport "Streamable HTTP", URL `.../mcp`,
