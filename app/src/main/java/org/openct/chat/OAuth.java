@@ -233,25 +233,25 @@ final class OAuth {
         if (q.get("code_challenge") == null || !"S256".equals(q.getOrDefault("code_challenge_method", ""))) {
             redirectError(ex, redirect, state, "invalid_request", "PKCE with code_challenge_method=S256 is required"); return;
         }
-        String clientName = client.path("n").asText("MCP client"), host = URI.create(redirect).getHost();
+        String clientName = client.path("n").asText("MCP client");
         boolean askedUnblinded = Arrays.asList(q.getOrDefault("scope", "").split(" ")).contains(SCOPE_UNBLINDED);
-        if (!post) { signInPage(ex, q, clientName, host, askedUnblinded, null); return; }
+        if (!post) { signInPage(ex, q, clientName, redirect, askedUnblinded, null); return; }
 
         String ip = App.clientIp(ex);
         long t = now();
         long[] f = App.failures.computeIfAbsent(ip, k -> new long[]{0, 0});
-        if (f[1] > t) { signInPage(ex, q, clientName, host, askedUnblinded, "Too many attempts. Try again in a few minutes."); return; }
+        if (f[1] > t) { signInPage(ex, q, clientName, redirect, askedUnblinded, "Too many attempts. Try again in a few minutes."); return; }
         if ("deny".equals(q.get("action"))) { redirectError(ex, redirect, state, "access_denied", "The user said no"); return; }
         Access.User u = Access.check(q.getOrDefault("username", "").trim(), q.getOrDefault("password", ""));
         if (u == null) {
             f[0]++;
             if (f[0] >= 10) { f[1] = t + 300; f[0] = 0; App.log("sign-in locked for 5 minutes: " + ip); }
-            signInPage(ex, q, clientName, host, askedUnblinded, "Wrong username or password.");
+            signInPage(ex, q, clientName, redirect, askedUnblinded, "Wrong username or password.");
             return;
         }
         App.failures.remove(ip);
         boolean wantUnblinded = "on".equals(q.get("unblinded"));
-        if (wantUnblinded && !u.unblinded()) { signInPage(ex, q, clientName, host, true, "Your account has blinded access. Untick unblinded access to continue."); return; }
+        if (wantUnblinded && !u.unblinded()) { signInPage(ex, q, clientName, redirect, true, "Your account has blinded access. Untick unblinded access to continue."); return; }
         ObjectNode code = M.createObjectNode().put("typ", "code").put("id", randomId()).put("cid", sha(q.get("client_id"))).put("ru", redirect)
                 .put("cc", q.get("code_challenge")).put("u", u.name()).put("ub", wantUnblinded).put("exp", t + CODE_SECONDS);
         if (q.get("resource") != null) code.put("res", q.get("resource"));
@@ -259,7 +259,9 @@ final class OAuth {
         redirect(ex, redirect, "code=" + enc(sign(code)) + (state != null ? "&state=" + enc(state) : "") + "&iss=" + enc(base(ex)));
     }
 
-    static void signInPage(HttpExchange ex, Map<String, String> q, String clientName, String host, boolean unblinded, String error) throws IOException {
+    static void signInPage(HttpExchange ex, Map<String, String> q, String clientName, String redirect, boolean unblinded, String error) throws IOException {
+        URI r = URI.create(redirect);
+        String host = r.getHost();
         StringBuilder hidden = new StringBuilder();
         for (String k : List.of("response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope", "resource"))
             if (q.get(k) != null) hidden.append("<input type=\"hidden\" name=\"").append(k).append("\" value=\"").append(esc(q.get(k))).append("\">");
@@ -275,10 +277,17 @@ final class OAuth {
                 <p class="foot">Access is read-only. Without unblinded tools, arm assignment is hidden. You can disconnect at any time in the app's connector settings.</p>"""
                 .formatted(esc(clientName), esc(host), hidden, esc(q.getOrDefault("username", "")), unblinded ? " checked" : "",
                         error == null ? "" : "<div class=\"error\">" + esc(error) + "</div>");
-        page(ex, error == null ? 200 : 401, "Connect to Trial Conduct", body);
+        // The form posts to us and we answer with a 302 to the client's redirect URI. Browsers apply CSP form-action
+        // to that redirect too, so the client's (registered, already checked) origin must be allowed or the browser
+        // silently stays on this page.
+        String origin = r.getScheme() != null && r.getRawAuthority() != null && r.getRawAuthority().matches("[A-Za-z0-9.\\-:\\[\\]]+")
+                ? " " + r.getScheme() + "://" + r.getRawAuthority() : "";
+        page(ex, error == null ? 200 : 401, "Connect to Trial Conduct", body, origin);
     }
 
-    static void page(HttpExchange ex, int code, String title, String body) throws IOException {
+    static void page(HttpExchange ex, int code, String title, String body) throws IOException { page(ex, code, title, body, ""); }
+
+    static void page(HttpExchange ex, int code, String title, String body, String formActionExtra) throws IOException {
         String html = """
                 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
                 <title>%s · Trial Conduct</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><style>
@@ -304,7 +313,7 @@ final class OAuth {
         h.set("Content-Type", "text/html; charset=utf-8");
         h.set("Cache-Control", "no-store");
         h.set("X-Frame-Options", "DENY");
-        h.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'");
+        h.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'" + formActionExtra + "; frame-ancestors 'none'");
         h.set("Referrer-Policy", "no-referrer");
         ex.sendResponseHeaders(code, b.length);
         try (OutputStream o = ex.getResponseBody()) { o.write(b); }
