@@ -11,15 +11,16 @@ trial-operations questions such as "Which visits are overdue at site S03?" and s
 Everything in this folder is a working draft, version 0.1.0 plus unreleased changes (see [CHANGELOG.md](CHANGELOG.md)).
 All study data is fictional or synthetic.
 
-## Two repositories
+## Repositories
 
-The project is split in two git repositories:
+The project is split across three git repositories:
 
 - **[trial-conduct-core](https://github.com/kkrumlian/trial-conduct-core)**: the model. Ontology, rules, Cypher
   queries, importers, synthetic data and the validation suite.
-- **trial-conduct** (this one): the Java web app (`app/`), the Python MCP server (`agent/`, kept for parity tests),
-  the landing page (`site/`) and the deploy files. It mounts the core as a git submodule at `core/`, pinned to one
+- **trial-conduct** (this one): the Java web app (`app/`), the Python MCP server (`agent/`, kept for parity tests)
+  and the deploy files. It mounts the core as a git submodule at `core/`, pinned to one
   core commit, so every app release records exactly which core version it used.
+- **[trial-conduct-site](https://github.com/kkrumlian/trial-conduct-site)**: the trialconduct.com landing page, on its own.
 
 ```bash
 git clone --recurse-submodules git@github.com:kkrumlian/trial-conduct.git   # app and pinned core in one step
@@ -66,7 +67,8 @@ git add core && git commit -m "Update core to <short sha>"
   development and as the reference the Java tools are tested against.
 - **A validation suite** (`core/validation/`): reasoner consistency, quality budgets, a failing and a passing test for every
   rule, competency questions, and coverage notes for each standard.
-- **A landing page** for trialconduct.com (`site/`, static, not deployed yet).
+- **A landing page** for trialconduct.com, static and not deployed yet, in its own repository:
+  [trial-conduct-site](https://github.com/kkrumlian/trial-conduct-site).
 
 ## Quick start
 
@@ -168,7 +170,6 @@ Paths under `core/` come from the trial-conduct-core submodule.
 | `core/fixtures/` | public examples used in tests: HL7 Vulcan IG resources, CDISC USDM 4 LZZT example and schema, FHIR AdverseEvent IG example |
 | `app/` | Java web app with embedded ArcadeDB, chat, Graph and ODM tabs, remote MCP: [app/README.md](app/README.md), [app/MCP.md](app/MCP.md) |
 | `agent/` | Python MCP server (stdio), smoke test, end-to-end test of the app's `/mcp`: [agent/README.md](agent/README.md) |
-| `site/` | trialconduct.com landing page: [site/README.md](site/README.md) |
 
 ## Status (2026-12-02)
 
