@@ -1,7 +1,6 @@
 # Trial Conduct
 
 **An open quality and conduct layer for clinical trials, built on CDISC and HL7 standards.**
-[trialconduct.com](https://trialconduct.com)
 
 Study design standards (CDISC USDM, OpenStudyBuilder, HL7 FHIR) describe what a trial *should* do. Trial Conduct
 models what actually *happened* (visits, consents, collected values, deviations, adverse events, doses and kits)
@@ -13,14 +12,13 @@ All study data is fictional or synthetic.
 
 ## Repositories
 
-The project is split across three git repositories:
+The project is split across two git repositories:
 
 - **[trial-conduct-core](https://github.com/kkrumlian/trial-conduct-core)**: the model. Ontology, rules, Cypher
   queries, importers, synthetic data and the validation suite.
 - **trial-conduct** (this one): the Java web app (`app/`), the Python MCP server (`agent/`, kept for parity tests)
   and the deploy files. It mounts the core as a git submodule at `core/`, pinned to one
   core commit, so every app release records exactly which core version it used.
-- **[trial-conduct-site](https://github.com/kkrumlian/trial-conduct-site)**: the trialconduct.com landing page, on its own.
 
 ```bash
 git clone --recurse-submodules git@github.com:kkrumlian/trial-conduct.git   # app and pinned core in one step
@@ -61,14 +59,12 @@ git add core && git commit -m "Update core to <short sha>"
   - a **study selector** for every loaded study or all of them;
   - a **Graph tab** that shows one subject's records and replays each rule finding along the records that prove it;
   - an **ODM files tab** with the source files exactly as received;
-  - a **remote MCP server** at `/mcp`, so people can add Trial Conduct as a connector in Claude, ChatGPT or Claude Code,
-    with OAuth sign-in (or bearer tokens) and **blinded and unblinded users**.
+  - a **remote MCP server**, `trial-conduct-mcp`, at `/mcp` (Streamable HTTP), so people can add Trial Conduct as a
+    connector in Claude, ChatGPT or Claude Code, with OAuth sign-in (or bearer tokens) and **blinded and unblinded users**.
 - **A local MCP server** (`agent/`, Python, stdio) with the same 15 tools against your own ArcadeDB server, for
   development and as the reference the Java tools are tested against.
 - **A validation suite** (`core/validation/`): reasoner consistency, quality budgets, a failing and a passing test for every
   rule, competency questions, and coverage notes for each standard.
-- **A landing page** for trialconduct.com, static and not deployed yet, in its own repository:
-  [trial-conduct-site](https://github.com/kkrumlian/trial-conduct-site).
 
 ## Quick start
 
@@ -99,11 +95,22 @@ Settings, deployment and the data bundle: [app/README.md](app/README.md).
 
 ### 3. Connect Claude or ChatGPT over MCP
 
-Put the app behind HTTPS, set `PUBLIC_URL`, then add `https://<your-host>/mcp` as a custom connector. Claude Code:
+**Claude Code on the same machine** needs no HTTPS. With the app running on port 3000:
 
 ```bash
-claude mcp add --transport http trial-conduct-mcp https://<your-host>/mcp
+claude mcp add --transport http trial-conduct-mcp http://localhost:3000/mcp
 ```
+
+Then, inside Claude Code, run `/mcp`, pick **trial-conduct-mcp** and choose **Authenticate**. A browser tab opens the
+app's sign-in page: sign in with an app user (`APP_USER` / `APP_PASSWORD`), tick "Include unblinded tools" only if you
+need dosing, drug accountability and Cypher queries, and press **Sign in and allow**. `/mcp` then shows the 15 tools.
+Add `-s user` to the `claude mcp add` command to use it from every folder, and `?study=SYN-NEURO-301` to the URL to
+pin a default study. If you still have the old stdio entry for the Python server under another name (for example
+`open-ct`), remove it with `claude mcp remove <name>`.
+
+**claude.ai, Claude desktop, ChatGPT or another machine** connect from the internet, so the app needs a public HTTPS
+address (a reverse proxy, or a tunnel such as `cloudflared tunnel --url http://localhost:3000`). Set `PUBLIC_URL` to
+that address, restart, and add `https://<your-host>/mcp` as a custom connector.
 
 Sign-in options, blinded access and step-by-step instructions for Claude and ChatGPT: [app/MCP.md](app/MCP.md).
 
@@ -171,7 +178,7 @@ Paths under `core/` come from the trial-conduct-core submodule.
 | `app/` | Java web app with embedded ArcadeDB, chat, Graph and ODM tabs, remote MCP: [app/README.md](app/README.md), [app/MCP.md](app/MCP.md) |
 | `agent/` | Python MCP server (stdio), smoke test, end-to-end test of the app's `/mcp`: [agent/README.md](agent/README.md) |
 
-## Status (2026-12-02)
+## Status (2026-12-04)
 
 What has been checked:
 
@@ -183,6 +190,7 @@ What has been checked:
 - USDM 4: CDISC's LZZT pilot loads (13 visits, 186 scheduled activities) and passes every design rule; exports
   validate against CDISC's USDM 4.0.0 schema and round trips lose nothing.
 - The Java app's 15 tools return the same output as the Python tools on the same data.
+- Claude Code connects to the app's `/mcp` on localhost through the OAuth sign-in.
 
 Known limits:
 

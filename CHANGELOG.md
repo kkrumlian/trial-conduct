@@ -1,11 +1,16 @@
 # Changelog
 
 ## Unreleased
+- **The remote MCP server is now called `trial-conduct-mcp`** (its `serverInfo` name, the docs and
+  `agent/remote_mcp_test.py`). Clients that check the name need updating.
+- **Fixed: the OAuth sign-in page did nothing after "Sign in and allow" or "Cancel" in Chrome.** Its CSP had
+  `form-action 'self'`, which Chrome also applies to the redirect back to the client, so the 302 to the client's
+  callback was blocked. The page now also allows the registered redirect URI's origin.
 - **Split into separate git repositories.** `trial-conduct-core` holds the model (ontology, rules, Cypher, importers,
   synthetic data, validation); `trial-conduct` holds the Java app, the Python MCP server and the
   deploy files, and mounts the core as a git submodule at `core/`. The Maven build and the Dockerfile read the rule
   checks from `core/cypher/`, the stdio MCP server finds `graphdb.py` and the checks in `core/`, and
-  `loaders/export_bundle.py` writes the bundle to the sibling `app/` folder (or `CT_APP_DIR`). The landing page moved to `trial-conduct-site`.
+  `loaders/export_bundle.py` writes the bundle to the sibling `app/` folder (or `CT_APP_DIR`).
 - **Neo4j replaced by ArcadeDB (Apache 2.0)**, so the app can be shipped closed source. The Java app embeds ArcadeDB
   26.11.1 (native openCypher engine) instead of Neo4j Community 5.26 (GPLv3); the Python tools (loaders, `synth/verify.py`,
   `rules/run_parity.py`, the stdio MCP server) talk to an ArcadeDB server over Bolt, still through the `neo4j` Python
