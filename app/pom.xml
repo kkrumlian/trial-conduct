@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>org.openct</groupId>
+  <artifactId>open-ct-chat</artifactId>
+  <version>0.1.0</version>
+  <name>Trial Conduct Chat</name>
+  <description>Conversational interface to the Trial Conduct graph: embedded ArcadeDB + OpenAI function calling</description>
+
+  <properties>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <arcadedb.version>26.11.1</arcadedb.version>
+    <jackson.version>2.17.2</jackson.version>
+  </properties>
+
+  <dependencies>
+    <!-- Embedded ArcadeDB (Apache 2.0) with its native openCypher engine. Runs inside this JVM; no separate database server. -->
+    <dependency>
+      <groupId>com.arcadedb</groupId>
+      <artifactId>arcadedb-engine</artifactId>
+      <version>${arcadedb.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <version>${jackson.version}</version>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <finalName>open-ct-chat</finalName>
+    <resources>
+      <resource><directory>src/main/resources</directory></resource>
+      <!-- the business rules are generated in the core submodule (../core/cypher); package them so the rule tool stays in sync -->
+      <resource>
+        <directory>../core/cypher</directory>
+        <targetPath>cypher</targetPath>
+        <includes><include>checks.cypher</include><include>checks-keys.cypher</include></includes>
+      </resource>
+    </resources>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.4.2</version>
+        <configuration>
+          <archive>
+            <manifest>
+              <mainClass>org.openct.chat.App</mainClass>
+              <addClasspath>true</addClasspath>
+              <classpathPrefix>lib/</classpathPrefix>
+            </manifest>
+          </archive>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <version>3.8.1</version>
+        <executions>
+          <execution>
+            <id>copy-libs</id>
+            <phase>package</phase>
+            <goals><goal>copy-dependencies</goal></goals>
+            <configuration>
+              <outputDirectory>${project.build.directory}/lib</outputDirectory>
+              <includeScope>runtime</includeScope>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

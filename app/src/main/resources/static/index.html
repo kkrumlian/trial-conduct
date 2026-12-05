@@ -1,0 +1,809 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trial Conduct Chat</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+:root{
+  --bg:#f4f6f7; --panel:#ffffff; --ink:#15232b; --muted:#5d6d75; --line:#d6dde1; --accent:#0e6f74; --accent-ink:#ffffff;
+  --accent-soft:#dcefef; --user:#e8eef1; --code:#eef2f3; --ok:#1f7a3f; --warn:#9a5b00; --err:#b3261e; --err-soft:#fbe3e1;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0f171b; --panel:#16222a; --ink:#e3ebee; --muted:#93a4ac; --line:#2a3a43; --accent:#4fc1c4; --accent-ink:#0f171b;
+  --accent-soft:#123536; --user:#1d2c34; --code:#101b21; --ok:#5fd08a; --warn:#f0a540; --err:#ff8a80; --err-soft:#3d1c1a; color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans);display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:12px;padding:10px max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:16px;margin:0;font-weight:650;letter-spacing:.01em}
+header .meta{color:var(--muted);font-size:13px;font-family:var(--mono)}
+.pill{margin-left:auto;font-size:12px;font-family:var(--mono);padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.pill.ready{color:var(--ok);border-color:var(--ok)} .pill.error{color:var(--err);border-color:var(--err)} .pill.loading{color:var(--warn);border-color:var(--warn)}
+button.ghost{all:unset;cursor:pointer;font-size:13px;color:var(--muted);padding:4px 8px;border-radius:6px}
+button.ghost:hover{background:var(--user)}
+main{flex:1;overflow-y:auto}
+.thread{max-width:880px;margin:0 auto;padding:20px max(16px,env(safe-area-inset-left)) 24px;display:grid;gap:18px}
+.empty{display:grid;gap:14px;padding-top:6vh}
+.empty h2{margin:0;font-size:22px;font-weight:650}
+.empty p{margin:0;color:var(--muted);max-width:62ch}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{all:unset;cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:8px 12px;font-size:14px;max-width:100%}
+.chip:hover{border-color:var(--accent)}
+.chip:focus-visible,button:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.msg{display:grid;gap:6px;min-width:0}
+.msg.user .bubble{justify-self:end;background:var(--user);border-radius:14px 14px 4px 14px;padding:10px 14px;max-width:80%;white-space:pre-wrap}
+.msg.assistant .bubble{min-width:0}
+.bubble :is(p,ul,ol,table,pre){margin:.5em 0}
+.bubble table{border-collapse:collapse;font-size:13.5px;display:block;overflow-x:auto;max-width:100%}
+.bubble th,.bubble td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top;white-space:nowrap}
+.bubble th{background:var(--code)}
+.bubble code{font-family:var(--mono);font-size:.9em;background:var(--code);padding:1px 4px;border-radius:4px}
+.bubble pre{background:var(--code);padding:10px;border-radius:8px;overflow-x:auto}
+.bubble pre code{background:none;padding:0}
+.tools{display:grid;gap:4px}
+details.tool{border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:13px}
+details.tool summary{cursor:pointer;padding:6px 10px;display:flex;gap:8px;align-items:center;list-style:none}
+details.tool summary::-webkit-details-marker{display:none}
+details.tool summary .name{font-family:var(--mono);color:var(--accent)}
+details.tool summary .args{font-family:var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+details.tool summary .state{font-family:var(--mono);font-size:12px;color:var(--muted)}
+details.tool.err summary .state{color:var(--err)}
+details.tool pre{margin:0;border-top:1px solid var(--line);padding:8px 10px;max-height:320px;overflow:auto;font:12px/1.45 var(--mono);white-space:pre-wrap;word-break:break-word}
+.thinking{color:var(--muted);font-size:14px}
+.thinking::after{content:"";display:inline-block;width:1.2em;text-align:left;animation:dots 1.2s steps(4,end) infinite}
+@keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
+@media (prefers-reduced-motion:reduce){.thinking::after{animation:none;content:"..."}}
+.error{background:var(--err-soft);color:var(--err);border-radius:8px;padding:8px 12px;font-size:14px}
+footer{border-top:1px solid var(--line);background:var(--panel);padding:12px max(16px,env(safe-area-inset-left)) calc(12px + env(safe-area-inset-bottom))}
+form{max-width:880px;margin:0 auto;display:flex;gap:8px;align-items:flex-end}
+textarea{flex:1;min-width:0;resize:none;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit;color:var(--ink);background:var(--bg);max-height:200px}
+button.send{all:unset;cursor:pointer;background:var(--accent);color:var(--accent-ink);border-radius:10px;padding:10px 16px;font-weight:600}
+button.send[disabled]{opacity:.45;cursor:default}
+header h1{white-space:nowrap}
+@media (max-width:1100px){header .meta{display:none}}
+.studysel{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.studysel select{font:inherit;font-size:13px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:4px 8px;max-width:260px}
+.studysel select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.scope{font-size:13px;color:var(--muted)} .scope b{color:var(--ink);font-weight:600}
+.scope-note{justify-self:center;font-size:12.5px;color:var(--muted);border:1px dashed var(--line);border-radius:999px;padding:3px 12px}
+.hint{max-width:880px;margin:6px auto 0;color:var(--muted);font-size:12px}
+
+/* tabs */
+nav.tabs{display:flex;gap:2px;margin-left:12px}
+nav.tabs a{color:var(--muted);text-decoration:none;font-size:14px;padding:6px 10px;border-radius:8px}
+nav.tabs a[aria-current="page"]{color:var(--ink);background:var(--user);font-weight:600}
+nav.tabs a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.view{flex:1;display:flex;flex-direction:column;min-height:0}
+.view[hidden]{display:none!important}
+/* ODM files */
+.odm{flex:1;display:grid;grid-template-columns:minmax(260px,330px) minmax(0,1fr);min-height:0}
+.files{border-right:1px solid var(--line);overflow-y:auto;padding:12px;display:grid;gap:8px;align-content:start;background:var(--panel)}
+.files .gsearch{display:flex;gap:6px}
+.files input,.viewer input{flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit;font-size:14px;background:var(--bg);color:var(--ink)}
+.file{all:unset;cursor:pointer;display:grid;gap:4px;border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:var(--bg)}
+.file[aria-current="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.file:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.file .fn{font-family:var(--mono);font-size:13.5px;font-weight:600;display:flex;justify-content:space-between;gap:8px}
+.file .hits{color:var(--accent);font-weight:600}
+.badges{display:flex;flex-wrap:wrap;gap:4px}
+.badge{font-family:var(--mono);font-size:11px;padding:1px 6px;border-radius:4px;background:var(--code);color:var(--muted)}
+.badge.v20{background:var(--accent-soft);color:var(--accent)}
+.file .counts{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.files .note{font-size:12px;color:var(--muted)}
+.viewer{display:flex;flex-direction:column;min-width:0;min-height:0}
+.vbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+.vbar .title{font-family:var(--mono);font-weight:600;font-size:14px}
+.vbar .mcount{font-size:12px;color:var(--muted);font-family:var(--mono);min-width:5em}
+.vbar button,.vbar a{all:unset;cursor:pointer;font-size:13px;padding:5px 9px;border:1px solid var(--line);border-radius:7px;color:var(--ink);background:var(--bg)}
+.vbar button:hover,.vbar a:hover{border-color:var(--accent)}
+.vbar .find{display:flex;gap:6px;flex:1;min-width:220px;max-width:460px}
+.xml{flex:1;overflow:auto;margin:0;padding:10px 0;font:12.5px/1.55 var(--mono);background:var(--bg);counter-reset:ln}
+.xml .l{display:block;white-space:pre;padding:0 16px 0 0}
+.xml .l::before{counter-increment:ln;content:counter(ln);display:inline-block;width:5.5ch;margin-right:14px;text-align:right;color:var(--line);user-select:none}
+.xml .t{color:var(--accent)} .xml .a{color:var(--warn)} .xml .v{color:var(--ok)} .xml .p{color:var(--muted)} .xml .tx{color:var(--ink);font-weight:600}
+.xml mark{background:#ffe08a;color:#15232b;border-radius:2px}
+.xml mark.cur{background:#ff9f43}
+.xml .empty-state{padding:40px 20px;color:var(--muted);font-family:var(--sans);white-space:normal}
+.vbar a[hidden]{display:none}
+@media (max-width:760px){.odm{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}.files{max-height:38vh;border-right:0;border-bottom:1px solid var(--line)}}
+
+@media (max-width:640px){header{gap:8px}header .meta{display:none}.studysel select{max-width:150px}header h1{white-space:nowrap;font-size:15px}nav.tabs{margin-left:0}.pill{white-space:nowrap}#newchat{display:none}}
+
+/* Graph */
+.gwrap{flex:1;display:grid;grid-template-columns:minmax(270px,340px) minmax(0,1fr);min-height:0}
+.gside{border-right:1px solid var(--line);overflow-y:auto;padding:12px;display:grid;gap:10px;align-content:start;background:var(--panel)}
+.gside form{display:flex;gap:6px}
+.gside input{flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit;font-size:14px;background:var(--bg);color:var(--ink)}
+.gside button.go,.gtools button{all:unset;cursor:pointer;font-size:13px;padding:6px 10px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}
+.gside button.go:hover,.gtools button:hover{border-color:var(--accent)}
+.gside h3{margin:4px 0 0;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.finding{all:unset;cursor:pointer;display:grid;gap:3px;border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:8px;padding:8px 10px;background:var(--bg)}
+.finding.Violation{border-left-color:var(--err)}
+.finding[aria-current="true"]{box-shadow:inset 0 0 0 1px var(--accent);border-color:var(--accent)}
+.finding b{font-size:14px} .finding span{font-size:12.5px;color:var(--muted)} .finding code{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.finding:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.gmain{position:relative;min-width:0;min-height:0;display:flex;flex-direction:column}
+.gtools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel);font-size:13px}
+.gtools .hop{font-family:var(--mono);font-size:12.5px;color:var(--ink);flex:1;min-width:200px}
+#cy{flex:1;min-height:320px;background:var(--bg)}
+.gnote{font-size:12px;color:var(--muted)}
+a.graphlink{font-size:13px;color:var(--accent);text-decoration:none} a.graphlink:hover{text-decoration:underline}
+@media (max-width:760px){.gwrap{grid-template-columns:1fr;grid-template-rows:auto minmax(380px,1fr)}.gside{max-height:42vh;border-right:0;border-bottom:1px solid var(--line)}}
+
+/* About */
+.about{flex:1;overflow-y:auto}
+.about .inner{max-width:920px;margin:0 auto;padding:24px max(16px,env(safe-area-inset-left)) 48px;display:grid;gap:28px}
+.about h2{margin:0;font-size:24px;font-weight:650;text-wrap:balance}
+.about h3{margin:0 0 8px;font-size:17px;font-weight:650}
+.about p{margin:0 0 8px;max-width:72ch}
+.about .lede{color:var(--muted);font-size:16px}
+.about section{display:grid;gap:10px}
+.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px}
+.flow .step{flex:1 1 150px;min-width:0;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 12px;display:grid;gap:4px;align-content:start}
+.flow .step b{font-size:13.5px} .flow .step span{font-size:12.5px;color:var(--muted)}
+.flow .step.hi{border-color:var(--accent);background:var(--accent-soft)}
+.flow .arr{align-self:center;color:var(--muted);font-size:18px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.cards div{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:12px 14px}
+.cards b{display:block;margin-bottom:4px}
+.cards p{font-size:14px;color:var(--muted);margin:0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.stats div{background:var(--panel);padding:10px 12px}
+.stats .n{font-size:20px;font-weight:650;font-variant-numeric:tabular-nums}
+.stats .k{font-size:12px;color:var(--muted)}
+.about table{border-collapse:collapse;font-size:14px;width:100%}
+.about th,.about td{border-top:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+.about th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);border-top:0}
+.about .tablewrap{overflow-x:auto}
+.about code{font-family:var(--mono);font-size:12.5px;background:var(--code);padding:1px 5px;border-radius:4px;word-break:break-word}
+.about ol,.about ul{margin:0;padding-left:20px;display:grid;gap:6px;max-width:74ch}
+.callout{border-left:3px solid var(--warn);background:var(--panel);padding:10px 14px;border-radius:0 8px 8px 0;font-size:14px}
+
+@media (max-width:640px){
+  header{flex-wrap:wrap;row-gap:6px}
+  header .pill{margin-left:auto}
+  nav.tabs{order:3;width:100%;overflow-x:auto;margin-left:0}
+  nav.tabs a{white-space:nowrap}
+  .flow{flex-direction:column}
+  .flow .arr{transform:rotate(90deg);align-self:center;line-height:1}
+}
+
+.cards .ex{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);color:var(--ink);font-size:13.5px}
+.cards .ex span{display:block;font-size:11px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin-bottom:2px}
+.cards code{font-size:12px}
+
+.stats{grid-template-columns:repeat(6,minmax(0,1fr))}
+@media (max-width:900px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:480px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Trial Conduct Chat</h1>
+  <nav class="tabs" aria-label="Views"><a href="#chat" id="tab-chat">Chat</a><a href="#graph" id="tab-graph">Graph</a><a href="#odm" id="tab-odm">ODM files</a><a href="#about" id="tab-about">About</a></nav>
+  <label class="studysel" for="study">Study <select id="study" title="Scopes the chat, the Graph and the ODM files"><option value="all">All studies</option></select></label>
+  <span class="meta" id="meta">clinical trials graph</span>
+  <span class="pill" id="pill">starting</span>
+  <button class="ghost" id="newchat" type="button">New chat</button>
+  <button class="ghost" id="signout" type="button" hidden>Sign out</button>
+</header>
+<section class="view" id="view-chat">
+<main id="main"><div class="thread" id="thread"></div></main>
+<footer>
+  <form id="form">
+    <textarea id="input" rows="1" placeholder="Ask about the study, a site, a subject or a value..." autocomplete="off"></textarea>
+    <button class="send" id="send" type="submit">Send</button>
+  </form>
+  <div class="hint">Answers come from read-only queries against the study graph; expand a step to see the records used. Data is synthetic.</div>
+</footer>
+</section>
+<section class="view" id="view-graph" hidden>
+  <div class="gwrap">
+    <aside class="gside" aria-label="Graph controls">
+      <form id="gform"><input id="gsubj" placeholder="Subject key, e.g. S08-1003" aria-label="Subject key" value="S08-1003" list="gsubjects"><datalist id="gsubjects"></datalist><button class="go" type="submit">Show</button></form>
+      <h3>Findings</h3>
+      <div id="glist"><span class="gnote">Load a subject to see what the rules find, then click a finding to replay the path that proves it.</span></div>
+      <h3>Legend</h3>
+      <div class="legend" id="glegend"></div>
+      <p class="gnote">Rings show hops from the subject. Dashed red shapes are planned records with nothing collected for them. Click a node to see its properties.</p>
+    </aside>
+    <div class="gmain">
+      <div class="gtools"><span class="hop" id="ghop">Graph of one subject's records and how they connect.</span>
+        <button id="gall" type="button">Play all findings</button><button id="greset" type="button">Show everything</button><button id="gfit" type="button">Fit</button></div>
+      <div id="cy" role="img" aria-label="Graph of the subject's records"></div>
+    </div>
+  </div>
+</section>
+<section class="view" id="view-about" hidden>
+ <div class="about"><div class="inner">
+  <section>
+    <h2>What this is</h2>
+    <p class="lede">Trial Conduct Chat sits on an open <b>clinical trials ontology</b>, a shared model of how a study is designed and
+    what actually happens in it. Data from the systems a trial already uses is loaded into that model as one connected graph.
+    Rules check it, and an AI assistant answers questions about it, citing the records it used.</p>
+    <p>The model covers <b>study design</b> (protocol versions and amendments, arms, epochs, the schedule of activities with
+    visit windows, forms, items and code lists) and <b>study conduct</b> (subjects, consent per protocol version, visits that
+    took place, collected values, audit trail, protocol deviations and data queries). Everything shown here is synthetic.</p>
+  </section>
+
+  <section>
+    <h3>How it fits together</h3>
+    <div class="flow" aria-label="Data flow">
+      <div class="step"><b>Source systems</b><span>Schedule of activities (HL7 FHIR Vulcan SoA), EDC data (CDISC ODM 1.3.2 and 2.0), CTMS/IRT exports (CSV)</span></div>
+      <div class="arr" aria-hidden="true">→</div>
+      <div class="step"><b>Loaders</b><span>Map each source onto the ontology; records keep a pointer to where they came from</span></div>
+      <div class="arr" aria-hidden="true">→</div>
+      <div class="step hi"><b>Ontology graph</b><span>One connected graph in an embedded ArcadeDB database</span></div>
+      <div class="arr" aria-hidden="true">→</div>
+      <div class="step"><b>Rules and tools</b><span>69 business rules and 15 read-only lookup tools</span></div>
+      <div class="arr" aria-hidden="true">→</div>
+      <div class="step"><b>This app</b><span>Chat with cited answers, the Graph view, the original ODM files</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h3>What's inside</h3>
+    <div class="cards">
+      <div><b>The ontology</b><p>41 classes in two modules (design, conduct), about 120 reference codes, structural checks. Consistency is checked by a reasoner, and 17 competency questions say what it must answer.</p>
+        <p class="ex"><span>Example</span>A visit that happened (<code>VisitOccurrence</code>) is an occurrence of a planned visit (<code>SE.W4</code>, protocol v2). That planned visit's <code>TimingConstraint</code> allows days 25 to 31 after the day-0 visit <code>SE.BL</code>. Because those links exist, "was this visit on time?" has one precise answer.</p></div>
+      <div><b>The rule library</b><p>69 rules, each written once and run two ways (SHACL and Cypher), with tests proving both agree. Examples: visit out of window, missed visit not reported, no re-consent after an amendment, mandatory item missing, value out of range, change with no reason, query open over 30 days.</p>
+        <p class="ex"><span>Example</span>Rule <code>out-of-window-not-reported</code> flags subject <code>S05-1022</code>: their week 4 visit fell on study day 36, outside the 25 to 31 window, and no visit-window deviation was recorded.</p></div>
+      <div><b>Loaders</b><p>FHIR Vulcan schedule of activities (tested on the HL7 IG's own example study), CDISC ODM 1.3.2 and 2.0 (checked against the official CDISC schemas), and CSV exports for status, consent and deviations.</p>
+        <p class="ex"><span>Example</span>In <code>clinical-S01.xml</code>, <code>&lt;ItemData ItemOID="I.SYSBP" Value="248"/&gt;</code> under subject <code>S01-1011</code>'s week 12 visit becomes a value linked to that visit, its form, and the item definition <code>I.SYSBP</code> with its plausible range of 70 to 220 mmHg.</p></div>
+      <div><b>Synthetic study</b><p>SYN-NEURO-301: 260 subjects at 8 sites, 302 adverse events, 919 doses and 62 kinds of problems planted on purpose. The rules find exactly what was planted, with nothing missed and no false alarms.</p>
+        <p class="ex"><span>Example</span>Subject <code>S08-1003</code> was planted to consent only to protocol v1, then attend 6 visits after the v2 amendment took effect on 2026-06-01. The answer key lists them, and rule <code>consent-outdated</code> finds them.</p></div>
+      <div><b>The assistant</b><p>The same 15 tools serve Claude (MCP) and OpenAI models (this app), so answers don't depend on one AI vendor. Every tool is read-only.</p>
+        <p class="ex"><span>Example</span>Ask "Why is S01-1011's week 12 systolic blood pressure flagged?" The model calls <code>explain_value(S01-1011, SE.W12, I.SYSBP)</code> and answers: 248 mmHg, above the plausible range of 70 to 220, with no query raised yet.</p></div>
+      <div><b>Evidence</b><p>Answers cite subject keys, visit and item codes. The Graph tab replays the relationships behind each finding. The ODM files tab shows the raw source.</p>
+        <p class="ex"><span>Example</span>For <code>S05-1022</code>, the answer cites the visit record <code>VO|SYN-NEURO-301|S05-1022|SE.W4|1</code>. The Graph tab replays subject → visit → planned <code>SE.W4</code> → window 25..31 → day 0. Searching <code>S05-1022</code> in the ODM files tab opens the source record in <code>clinical-S05.xml</code>.</p></div>
+    </div>
+    <div class="stats" aria-label="Synthetic study at a glance">
+      <div><div class="n">260</div><div class="k">subjects</div></div><div><div class="n">8</div><div class="k">sites</div></div>
+      <div><div class="n">1,698</div><div class="k">visits</div></div><div><div class="n">16,408</div><div class="k">collected values</div></div>
+      <div><div class="n">69</div><div class="k">rules</div></div><div><div class="n">30,306</div><div class="k">graph records</div></div>
+    </div>
+  </section>
+
+  <section>
+    <h3>Using it with an EDC such as OpenClinica</h3>
+    <p>An EDC (electronic data capture) system like OpenClinica is where sites enter trial data. This doesn't replace the EDC.
+    It sits beside it as a <b>read-only intelligence layer</b>: it pulls the EDC's data, joins it with what the EDC doesn't hold
+    (the protocol schedule, consent and amendment history, deviations from other systems), and finds problems across all of them.</p>
+    <ol>
+      <li><b>Pull.</b> OpenClinica 4 exposes clinical data through its REST API as CDISC ODM 1.3.2 with OpenClinica extensions:
+        <code>GET /pages/auth/api/clinicaldata/{studyOID}/{participant}/{event}/{form}</code> with a bearer token. Wildcards (<code>*</code>)
+        fetch everything, and options add study metadata, audit records and discrepancy notes (queries).</li>
+      <li><b>Load.</b> The ODM 1.3.2 loader here reads that export's study design, visits, forms, values and audit records. A short
+        OpenClinica add-on would also read its extensions (event start dates, form status, discrepancy notes).</li>
+      <li><b>Join.</b> Add the schedule of activities (FHIR or ODM 2.0) for visit windows, plus consent and amendment dates
+        from the CTMS or from a consent form in the EDC.</li>
+      <li><b>Check and ask.</b> Run the rules on a schedule, for example nightly. Data managers and monitors use the chat, the
+        site scorecard and the Graph view to see what needs attention and why.</li>
+      <li><b>Act in the EDC.</b> People raise queries and record deviations in OpenClinica as they do today, starting from a
+        work list with the evidence attached. Writing back automatically would be a later, approved step.</li>
+    </ol>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Who</th><th>What they get</th></tr></thead>
+      <tbody>
+        <tr><td>Data managers</td><td>Cross-system checks the EDC can't run on its own (window compliance against the protocol, consent versus amendment dates, unreported missed visits), plus audit-trail review</td></tr>
+        <tr><td>Monitors / CRAs</td><td>A site scorecard and a "what's wrong with this subject" view to plan visits and remote monitoring</td></tr>
+        <tr><td>Study managers</td><td>Visits overdue or due this week across sites, and the impact of a protocol amendment on subjects</td></tr>
+        <tr><td>Sponsors and CROs</td><td>The same model and rules across studies and EDC vendors, because every source maps to one ontology</td></tr>
+      </tbody>
+    </table></div>
+    <div class="callout">Not done yet: testing on a real OpenClinica (or other EDC) export, the OpenClinica extension add-on,
+    and review of the rules by clinical operations experts.</div>
+  </section>
+ </div></div>
+</section>
+<section class="view" id="view-odm" hidden>
+  <div class="odm">
+    <aside class="files" aria-label="ODM files">
+      <div class="gsearch"><input id="gq" type="search" placeholder="Search all files (subject, OID, value)" aria-label="Search all ODM files"></div>
+      <div id="filelist"></div>
+      <p class="note">These are the CDISC ODM files the graph was loaded from, exactly as received. The viewer indents them for reading.</p>
+    </aside>
+    <div class="viewer">
+      <div class="vbar">
+        <span class="title" id="vtitle">Select a file</span>
+        <div class="find"><input id="fq" type="search" placeholder="Find in this file" aria-label="Find in this file">
+          <button id="fprev" type="button" aria-label="Previous match">↑</button><button id="fnext" type="button" aria-label="Next match">↓</button></div>
+        <span class="mcount" id="mcount"></span>
+        <a id="dl" href="#" hidden>Download</a>
+      </div>
+      <pre class="xml" id="xml"><div class="empty-state">Pick a file on the left. Clinical data files hold subjects, visits (StudyEventData), forms and item values with their audit trail; metadata.xml holds the visit, form and item definitions.</div></pre>
+    </div>
+  </div>
+</section>
+<script src="/vendor/marked/marked.umd.js"></script>
+<script src="/vendor/dompurify/purify.min.js"></script>
+<script src="/vendor/cytoscape/cytoscape.min.js"></script>
+<script>
+// any API call that comes back 401 means the session expired: go to the sign-in page
+const _fetch = window.fetch.bind(window);
+window.fetch = async (...a) => {
+  const r = await _fetch(...a);
+  if (r.status === 401 && !String(a[0]).includes("/api/login")) { location.href = "/login"; }
+  return r;
+};
+fetch("/api/me").then(r => r.ok ? r.json() : null).then(m => {
+  if (m && m.signInRequired) { const b = document.getElementById("signout"); b.hidden = false; b.title = "Signed in as " + m.user + (m.access ? " (" + m.access + " access)" : ""); }
+}).catch(() => {});
+document.getElementById("signout").onclick = async () => { await fetch("/api/logout", { method: "POST" }); location.href = "/login"; };
+const SUGGESTIONS = [
+  "Audit subject S08-1003 end to end: check every visit against the protocol schedule for their arm and protocol version, their consent, and the deviations on file. What's wrong, and which collected data is affected?",
+  "Give me an overview of the study and its schedule of activities.",
+  "Which site has the worst data quality, and why?",
+  "Which visits are overdue or due this week at site S03?",
+  "Walk me through subject S08-1012.",
+  "Why is S01-1011's week 12 systolic blood pressure flagged?",
+  "Which subjects need re-consent to protocol v2?",
+  "Run all rule checks and give me the top three things to fix."
+];
+const $ = s => document.querySelector(s);
+const thread = $("#thread"), input = $("#input"), sendBtn = $("#send");
+let history = [], busy = false, ready = false;
+try { history = JSON.parse(localStorage.getItem("openct-chat") || "[]"); } catch { history = []; }
+const save = () => { try { localStorage.setItem("openct-chat", JSON.stringify(history.slice(-40))); } catch {} };
+const md = t => DOMPurify.sanitize(marked.parse(t || ""));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+// ------------------------------------------------------------------ study selector (scopes chat, Graph and ODM files)
+// The choice lives in the URL (?study=ID or ?study=all) and in localStorage; the URL wins so links can be shared.
+const STUDY_KEY = "openct-study";
+let studies = [], study = "";   // "" = all studies
+{
+  const u = new URLSearchParams(location.search).get("study");
+  let v = u !== null ? u : (() => { try { return localStorage.getItem(STUDY_KEY) || ""; } catch { return ""; } })();
+  study = !v || v.toLowerCase() === "all" ? "" : v;
+}
+const studyInfo = id => studies.find(x => x.studyId === id);
+const studyName = () => study || "all studies";
+const hasSubjects = () => study ? (studyInfo(study)?.subjects || 0) > 0 : studies.some(x => x.subjects > 0);
+function persistStudy() {
+  try { localStorage.setItem(STUDY_KEY, study || "all"); } catch {}
+  const u = new URL(location.href);
+  u.searchParams.set("study", study || "all");
+  window.history.replaceState(null, "", u.pathname + u.search + u.hash);
+}
+function describeStudy(x) {
+  return x.subjects ? `${x.subjects} subjects, ${x.sites} sites` : "design only, no subjects";
+}
+const shortStudy = x => x.subjects ? `${x.subjects} subjects` : "design only";
+async function loadStudies() {
+  try {
+    const r = await fetch("/api/studies"); if (!r.ok) throw new Error(r.status);
+    studies = (await r.json()).studies || [];
+  } catch { setTimeout(loadStudies, 3000); return; }
+  const sel = document.getElementById("study");
+  sel.innerHTML = `<option value="all">All studies</option>` + studies.map(x =>
+    `<option value="${esc(x.studyId)}" title="${esc(x.title || "")}">${esc(x.studyId)} (${esc(shortStudy(x))})</option>`).join("");
+  if (study && !studyInfo(study)) study = "";   // a saved study that is no longer loaded
+  sel.value = study || "all";
+  persistStudy();
+  studyChanged(false);
+}
+document.getElementById("study").addEventListener("change", e => {
+  study = e.target.value === "all" ? "" : e.target.value;
+  persistStudy();
+  studyChanged(true);
+});
+function studyChanged(byUser) {
+  // chat: new suggestions, and a marker in an ongoing conversation
+  if (!history.length) empty();
+  else if (byUser) { const d = document.createElement("div"); d.className = "scope-note"; d.textContent = `Now asking about ${studyName()}`; thread.append(d); scroll(); }
+  // graph: the subject list for this study
+  loadSubjects().then(() => { if (!document.getElementById("view-graph").hidden || gdata) graphForStudy(); });
+  // ODM files: only this study's files
+  if (manifest) showFiles();
+}
+
+const DESIGN_SUGGESTIONS = [
+  "Give me an overview of this study: arms, epochs and protocol versions.",
+  "Show the schedule of activities with each visit's window.",
+  "Which forms and activities happen at each visit?",
+  "Which visit is day 0, and which visits are timed from it?"
+];
+function suggestions() {
+  if (study && !hasSubjects()) return DESIGN_SUGGESTIONS;
+  return study ? SUGGESTIONS : ["Which studies are loaded, and what does each one contain?", ...SUGGESTIONS];
+}
+function empty() {
+  const list = suggestions(), x = studyInfo(study);
+  const scope = !studies.length ? "" : study
+    ? `<p class="scope">Asking about <b>${esc(study)}</b>${x && x.title ? ` (${esc(x.title)})` : ""}, ${esc(describeStudy(x || {}))}. Name another study in a question to ask about it, or change the study at the top.</p>`
+    : `<p class="scope">Asking about <b>all studies</b>. Questions that need one study use the one with subject data unless you name another.</p>`;
+  thread.innerHTML = `<div class="empty"><h2>Ask the study</h2>
+    <p>Questions about the schedule, sites, subjects, visits, consent, collected values, deviations and queries. Each answer shows the lookups behind it.</p>
+    ${scope}
+    <div class="chips">${list.map((s, i) => `<button class="chip" data-i="${i}" type="button">${esc(s)}</button>`).join("")}</div></div>`;
+  thread.querySelectorAll(".chip").forEach(b => b.onclick = () => ask(list[b.dataset.i]));
+}
+function addUser(text) {
+  const d = document.createElement("div"); d.className = "msg user";
+  d.innerHTML = `<div class="bubble">${esc(text)}</div>`; thread.append(d); return d;
+}
+function addAssistant() {
+  const d = document.createElement("div"); d.className = "msg assistant";
+  d.innerHTML = `<div class="tools"></div><div class="bubble"><span class="thinking">Working</span></div>`;
+  thread.append(d); return d;
+}
+function render() {
+  if (!history.length) return empty();
+  thread.innerHTML = "";
+  for (const m of history) {
+    if (m.role === "user") addUser(m.content);
+    else { const d = addAssistant(); d.querySelector(".bubble").innerHTML = md(m.content); }
+  }
+  scroll();
+}
+const scroll = () => { const m = $("#main"); m.scrollTop = m.scrollHeight; };
+function toolRow(box, ev) {
+  const det = document.createElement("details"); det.className = "tool"; det.id = "t-" + ev.id;
+  const args = Object.keys(ev.args || {}).length ? JSON.stringify(ev.args) : "";
+  det.innerHTML = `<summary><span class="name">${esc(ev.name)}</span><span class="args">${esc(args)}</span><span class="state">running</span></summary><pre>…</pre>`;
+  box.append(det);
+}
+function toolDone(ev) {
+  const det = document.getElementById("t-" + ev.id); if (!det) return;
+  if (ev.isError) det.classList.add("err");
+  det.querySelector(".state").textContent = ev.isError ? "error" : `${(ev.chars / 1000).toFixed(1)}k chars`;
+  let body = ev.preview; try { body = JSON.stringify(JSON.parse(ev.preview), null, 2); } catch {}
+  det.querySelector("pre").textContent = body + (ev.chars > ev.preview.length ? "\n… (truncated in view; the model saw the full result)" : "");
+}
+
+async function ask(text) {
+  text = (text || "").trim(); if (!text || busy) return;
+  if (!ready) { alertBox("The app is still starting. Try again in a moment."); return; }
+  if (!history.length) thread.innerHTML = "";
+  history.push({ role: "user", content: text }); save();
+  addUser(text); input.value = ""; resize();
+  const d = addAssistant(), tools = d.querySelector(".tools"), bubble = d.querySelector(".bubble");
+  busy = true; sendBtn.disabled = true; scroll();
+  let answered = false; const subjects = new Set();
+  try {
+    const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: history, study: study || "all" }) });
+    if (!res.ok || !res.body) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+    const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        const ev = (chunk.match(/^event: (.*)$/m) || [])[1], data = JSON.parse((chunk.match(/^data: (.*)$/m) || [, "{}"])[1]);
+        if (ev === "tool_call") { toolRow(tools, data); if (data.args && data.args.subject) subjects.add(String(data.args.subject)); }
+        else if (ev === "tool_result") toolDone(data);
+        else if (ev === "answer") {
+          answered = true; bubble.innerHTML = md(data.content);
+          for (const s of subjects) bubble.insertAdjacentHTML("beforeend", `<p><a class="graphlink" href="#graph/${encodeURIComponent(s)}">View ${esc(s)} in the graph →</a></p>`);
+          history.push({ role: "assistant", content: data.content }); save();
+        }
+        else if (ev === "error") { bubble.innerHTML = `<div class="error">${esc(data.message)}</div>`; }
+        scroll();
+      }
+    }
+    if (!answered && !bubble.querySelector(".error")) bubble.innerHTML = `<div class="error">No answer came back. Try again.</div>`;
+  } catch (e) {
+    bubble.innerHTML = `<div class="error">${esc(e.message)}</div>`;
+  } finally {
+    if (!answered) { history.pop(); save(); }
+    busy = false; sendBtn.disabled = false; input.focus(); scroll();
+  }
+}
+function alertBox(msg) { const d = document.createElement("div"); d.className = "error"; d.textContent = msg; thread.append(d); scroll(); }
+function resize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 200) + "px"; }
+input.addEventListener("input", resize);
+input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(input.value); } });
+$("#form").addEventListener("submit", e => { e.preventDefault(); ask(input.value); });
+$("#newchat").onclick = () => { if (busy) return; history = []; save(); empty(); input.focus(); };
+
+async function poll() {
+  try {
+    const s = await (await fetch("/api/health")).json();
+    const pill = $("#pill");
+    ready = s.phase === "ready";
+    pill.className = "pill " + (ready ? "ready" : s.phase === "error" ? "error" : "loading");
+    pill.textContent = ready ? `ready · ${s.subjects} subjects` : s.phase === "loading" ? "loading data" : s.phase;
+    pill.title = s.detail || "";
+    $("#meta").textContent = `as of ${s.asOf} · ${s.model}`;
+    if (ready && !studies.length) loadStudies();
+    if (!ready && s.phase !== "error") setTimeout(poll, 2000);
+  } catch { setTimeout(poll, 3000); }
+}
+render(); poll(); input.focus();
+
+// ------------------------------------------------------------------ views (hash routing)
+function route() {
+  const h = location.hash;
+  const v = h === "#odm" ? "odm" : h === "#about" ? "about" : h.startsWith("#graph") ? "graph" : "chat";
+  for (const x of ["chat", "graph", "odm", "about"]) {
+    document.getElementById("view-" + x).hidden = v !== x;
+    document.getElementById("tab-" + x).setAttribute("aria-current", v === x ? "page" : "false");
+  }
+  if (v === "odm") loadManifest();
+  if (v === "graph") {
+    const s = decodeURIComponent(h.split("/")[1] || "");
+    if (s) { document.getElementById("gsubj").value = s; loadGraph(s); }
+    else if (subjectKeys) graphForStudy();
+    else if (!gdata) loadGraph(document.getElementById("gsubj").value.trim());
+  }
+}
+window.addEventListener("hashchange", route);
+
+// ------------------------------------------------------------------ ODM files
+let manifest = null, current = null, lines = [], matches = [], mi = -1;
+const cache = {};
+const fmt = n => n.toLocaleString();
+async function loadManifest() {
+  if (manifest) return;
+  const r = await fetch("/api/sources");
+  manifest = (await r.json()).files || [];
+  manifest.sort((a, b) => (a.kind === "metadata" ? -1 : 1) - (b.kind === "metadata" ? -1 : 1) || a.name.localeCompare(b.name));
+  showFiles();
+}
+// the files for the selected study (a file with no study list is shown for every study)
+const files = () => (manifest || []).filter(f => !study || !(f.studies || []).length || f.studies.includes(study));
+function showFiles() {
+  const q = document.getElementById("gq").value.trim();
+  if (q) { document.getElementById("gq").dispatchEvent(new Event("input")); return; }
+  renderList({});
+  const fs = files();
+  if (fs.some(f => f.name === current)) return;
+  if (fs.length) { openFile(fs[0].name); return; }
+  current = null; lines = [];
+  document.getElementById("vtitle").textContent = "No files";
+  document.getElementById("dl").hidden = true; document.getElementById("mcount").textContent = "";
+  document.getElementById("xml").innerHTML = '<div class="empty-state"></div>';
+  document.querySelector("#xml .empty-state").textContent = noFilesText();
+}
+function noFilesText() {
+  const x = studyInfo(study);
+  return `No ODM files for ${study}.` + (x && x.source && x.source !== "CDISC ODM" ? ` It was loaded from ${x.source}, not ODM.` : "")
+    + " Choose another study, or All studies, at the top to see the ODM files.";
+}
+function renderList(hits) {
+  const el = document.getElementById("filelist");
+  if (!manifest.length) { el.innerHTML = '<p class="note">No ODM files were packaged with this build.</p>'; return; }
+  if (!files().length) { el.innerHTML = ""; const n = document.createElement("p"); n.className = "note"; n.textContent = noFilesText(); el.append(n); return; }
+  el.innerHTML = "";
+  for (const f of files()) {
+    const b = document.createElement("button"); b.className = "file"; b.type = "button";
+    b.setAttribute("aria-current", String(f.name === current));
+    const c = f.counts || {};
+    const counts = f.kind === "metadata"
+      ? `${fmt(c.StudyEventDef || 0)} visit defs · ${fmt(c.FormDef || 0)} forms · ${fmt(c.ItemDef || 0)} items · ${fmt(c.CodeList || 0)} code lists`
+      : `${fmt(c.SubjectData || 0)} subjects · ${fmt(c.StudyEventData || 0)} visits · ${fmt(c.ItemData || 0)} values · ${fmt(c.AuditRecord || 0)} audits`;
+    const h = hits[f.name];
+    b.innerHTML = `<span class="fn"><span>${esc(f.name)}</span>${h === undefined ? "" : `<span class="hits">${h} match${h === 1 ? "" : "es"}</span>`}</span>
+      <span class="badges"><span class="badge ${f.odmVersion === "2.0" ? "v20" : ""}">ODM ${esc(f.odmVersion || "?")}</span>
+      <span class="badge">${esc(f.fileType || "")}</span><span class="badge">${esc(f.kind)}</span>
+      ${(f.kind === "clinical" ? f.sites : []).map(s => `<span class="badge">site ${esc(s)}</span>`).join("")}
+      <span class="badge">MDV ${esc((f.metaDataVersions || []).join(", "))}</span></span>
+      <span class="counts">${counts} · ${(f.bytes / 1024).toFixed(0)} KB</span>`;
+    b.onclick = () => openFile(f.name, document.getElementById("gq").value.trim());
+    el.append(b);
+  }
+}
+async function fetchText(name) {
+  if (!cache[name]) cache[name] = await (await fetch("/api/sources/odm/" + encodeURIComponent(name))).text();
+  return cache[name];
+}
+function tokenize(xmlText) {
+  // pretty-print the XML into lines of [class, text] tokens
+  const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+  const out = [];
+  if (doc.getElementsByTagName("parsererror").length) { xmlText.split("\n").forEach(l => out.push([["", l]])); return out; }
+  const attrs = el => { const t = []; for (const a of el.attributes) { if (a.name === "xmlns" && el !== doc.documentElement) continue; t.push(["", " "], ["a", a.name], ["p", '="'], ["v", a.value], ["p", '"']); } return t; };
+  const walk = (el, depth) => {
+    const pad = ["", "  ".repeat(depth)];
+    const kids = [...el.childNodes].filter(n => n.nodeType === 1 || (n.nodeType === 3 && n.textContent.trim()));
+    const open = [pad, ["p", "<"], ["t", el.nodeName], ...attrs(el)];
+    if (!kids.length) { out.push([...open, ["p", "/>"]]); return; }
+    if (kids.length === 1 && kids[0].nodeType === 3) {
+      out.push([...open, ["p", ">"], ["tx", kids[0].textContent.trim()], ["p", "</"], ["t", el.nodeName], ["p", ">"]]); return;
+    }
+    out.push([...open, ["p", ">"]]);
+    for (const k of kids) k.nodeType === 1 ? walk(k, depth + 1) : out.push([["", "  ".repeat(depth + 1)], ["tx", k.textContent.trim()]]);
+    out.push([pad, ["p", "</"], ["t", el.nodeName], ["p", ">"]]);
+  };
+  out.push([["p", '<?xml version="1.0" encoding="UTF-8"?>']]);
+  walk(doc.documentElement, 0);
+  return out;
+}
+function renderXml(q) {
+  const pre = document.getElementById("xml");
+  const needle = (q || "").toLowerCase();
+  matches = []; mi = -1;
+  let n = 0;
+  const html = lines.map((toks, li) => {
+    const inner = toks.map(([cls, text]) => {
+      let h = "";
+      if (needle && text.toLowerCase().includes(needle)) {
+        let i = 0; const low = text.toLowerCase();
+        for (let j; (j = low.indexOf(needle, i)) >= 0; i = j + needle.length) {
+          h += esc(text.slice(i, j)) + `<mark id="m${n}">${esc(text.slice(j, j + needle.length))}</mark>`; matches.push(n++);
+        }
+        h += esc(text.slice(i));
+      } else h = esc(text);
+      return cls ? `<span class="${cls}">${h}</span>` : h;
+    }).join("");
+    return `<span class="l">${inner}</span>`;
+  }).join("");
+  pre.innerHTML = html;
+  document.getElementById("mcount").textContent = needle ? `${matches.length ? 1 : 0} / ${matches.length}` : `${fmt(lines.length)} lines`;
+  if (matches.length) go(0);
+}
+function go(i) {
+  if (!matches.length) return;
+  if (mi >= 0) document.getElementById("m" + matches[mi])?.classList.remove("cur");
+  mi = (i + matches.length) % matches.length;
+  const m = document.getElementById("m" + matches[mi]);
+  m.classList.add("cur"); m.scrollIntoView({ block: "center" });
+  document.getElementById("mcount").textContent = `${mi + 1} / ${matches.length}`;
+}
+async function openFile(name, q) {
+  current = name;
+  document.querySelectorAll(".file").forEach(b => b.setAttribute("aria-current", String(b.querySelector(".fn span").textContent === name)));
+  document.getElementById("vtitle").textContent = name;
+  document.getElementById("xml").innerHTML = '<div class="empty-state">Loading…</div>';
+  const dl = document.getElementById("dl"); dl.hidden = false; dl.href = "/api/sources/odm/" + encodeURIComponent(name) + "?download=1";
+  lines = tokenize(await fetchText(name));
+  if (q !== undefined) document.getElementById("fq").value = q;
+  renderXml(document.getElementById("fq").value.trim());
+}
+let ft;
+document.getElementById("fq").addEventListener("input", e => { clearTimeout(ft); ft = setTimeout(() => renderXml(e.target.value.trim()), 250); });
+document.getElementById("fq").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); go(mi + (e.shiftKey ? -1 : 1)); } });
+document.getElementById("fnext").onclick = () => go(mi + 1);
+document.getElementById("fprev").onclick = () => go(mi - 1);
+let gt;
+document.getElementById("gq").addEventListener("input", e => {
+  clearTimeout(gt);
+  gt = setTimeout(async () => {
+    const q = e.target.value.trim().toLowerCase(), hits = {};
+    if (q) for (const f of files()) { const t = (await fetchText(f.name)).toLowerCase(); let c = 0, i = 0; while ((i = t.indexOf(q, i)) >= 0) { c++; i += q.length; } hits[f.name] = c; }
+    renderList(hits);
+    const best = q && files().filter(f => hits[f.name] > 0)[0];
+    if (best && !hits[current]) openFile(best.name, e.target.value.trim());
+    else if (q && hits[current]) { document.getElementById("fq").value = e.target.value.trim(); renderXml(e.target.value.trim()); }
+  }, 350);
+});
+
+// ------------------------------------------------------------------ Graph view
+const COLORS = { StudySubject: "#0e6f74", Site: "#6b7c85", Arm: "#7b5ea7", Study: "#3a4a52", ProtocolVersion: "#b86a00",
+  InformedConsent: "#c2410c", VisitOccurrence: "#1f7a3f", PlannedVisit: "#2563a8", TimingConstraint: "#5a8fd0",
+  ProtocolDeviation: "#b3261e", DeviationCategory: "#d97777", DeviationClass: "#d97777", AdverseEvent: "#a21caf", SafetyReport: "#6d28d9", ReportRecipient: "#8f7fc4" };
+const TYPE_LABEL = { StudySubject: "Subject", Site: "Site", Arm: "Arm", Study: "Study", ProtocolVersion: "Protocol version",
+  InformedConsent: "Consent", VisitOccurrence: "Visit that happened", PlannedVisit: "Planned visit", TimingConstraint: "Visit window",
+  ProtocolDeviation: "Deviation", DeviationCategory: "Deviation category", AdverseEvent: "Adverse event", SafetyReport: "Safety report" };
+document.getElementById("glegend").innerHTML = Object.entries(TYPE_LABEL).map(([k, v]) => `<span><i style="background:${COLORS[k]}"></i>${v}</span>`).join("");
+let cy = null, gdata = null, playing = 0;
+const dark = () => matchMedia("(prefers-color-scheme: dark)").matches;
+let subjectKeys = null;   // subject keys in the selected study (null until loaded)
+async function loadSubjects() {
+  try {
+    const r = await fetch("/api/subjects?study=" + encodeURIComponent(study));
+    subjectKeys = r.ok ? (await r.json()).subjects.map(x => x.subject) : null;
+  } catch { subjectKeys = null; }
+  document.getElementById("gsubjects").innerHTML = (subjectKeys || []).slice(0, 1000).map(k => `<option value="${esc(k)}">`).join("");
+}
+function clearGraph(msg) {
+  playing++; gdata = null; if (cy) { cy.destroy(); cy = null; }
+  const el = document.getElementById("glist"); el.innerHTML = ""; const n = document.createElement("span"); n.className = "gnote"; n.textContent = msg; el.append(n);
+  document.getElementById("ghop").textContent = msg;
+}
+// after a study change: keep the subject if it is in the study, else show the study's first subject (or say it has none)
+function graphForStudy() {
+  if (!subjectKeys) return;
+  const inp = document.getElementById("gsubj"), cur = inp.value.trim();
+  if (!subjectKeys.length) { inp.value = ""; clearGraph(`${studyName()} has no subjects loaded (study design only), so there is no subject graph. Choose another study at the top.`); return; }
+  if (subjectKeys.includes(cur) && gdata && gdata.subject && gdata.subject.endsWith("|" + cur)) return;
+  const next = subjectKeys.includes(cur) ? cur : subjectKeys.includes("S08-1003") ? "S08-1003" : subjectKeys[0];
+  inp.value = next;
+  if (location.hash.startsWith("#graph/")) window.history.replaceState(null, "", location.pathname + location.search + "#graph/" + encodeURIComponent(next));
+  loadGraph(next);
+}
+async function loadGraph(subject) {
+  if (!subject) return;
+  if (!ready) { setTimeout(() => loadGraph(subject), 1500); return; }
+  document.getElementById("glist").innerHTML = '<span class="gnote">Loading…</span>';
+  const r = await fetch("/api/graph?subject=" + encodeURIComponent(subject) + "&study=" + encodeURIComponent(study));
+  gdata = await r.json();
+  if (gdata.error) { const e = gdata.error; clearGraph(""); document.getElementById("glist").innerHTML = `<div class="error">${esc(e)}</div>`; return; }
+  drawGraph(); listFindings();
+}
+function drawGraph() {
+  const ink = dark() ? "#e3ebee" : "#15232b", line = dark() ? "#3a4c56" : "#b9c5cb";
+  const els = [...gdata.nodes.map(n => ({ data: { id: n.id, label: n.label, type: n.type, missing: n.missing, props: n.props }, classes: n.missing ? "missing" : "" })),
+               ...gdata.edges.map(e => ({ data: { id: e.id, source: e.source, target: e.target, type: e.type }, classes: e.missing ? "missing" : "" }))];
+  if (cy) cy.destroy();
+  cy = cytoscape({ container: document.getElementById("cy"), elements: els, wheelSensitivity: 0.3,
+    style: [
+      { selector: "node", style: { "background-color": e => COLORS[e.data("type")] || "#888", label: "data(label)", color: ink, "font-size": 10,
+          "text-valign": "bottom", "text-margin-y": 4, "text-wrap": "wrap", "text-max-width": 120, width: 18, height: 18,
+          "text-background-color": dark() ? "#0f171b" : "#f4f6f7", "text-background-opacity": 0.75, "text-background-padding": 1 } },
+      { selector: "node[type = 'StudySubject']", style: { width: 30, height: 30, "font-size": 12, "font-weight": 700 } },
+      { selector: "node.missing", style: { "background-opacity": 0.15, "border-width": 2, "border-style": "dashed", "border-color": "#b3261e" } },
+      { selector: "edge", style: { width: 1.2, "line-color": line, "target-arrow-color": line, "target-arrow-shape": "triangle", "arrow-scale": 0.7, "curve-style": "bezier" } },
+      { selector: "edge.missing", style: { "line-style": "dashed" } },
+      { selector: ".faded", style: { opacity: 0.12 } },
+      { selector: "node.lit", style: { opacity: 1, "border-width": 3, "border-color": "#ff9f43" } },
+      { selector: "edge.lit", style: { opacity: 1, width: 3, "line-color": "#ff9f43", "target-arrow-color": "#ff9f43", label: "data(type)",
+          "font-size": 9, color: ink, "text-rotation": "autorotate", "text-background-color": dark() ? "#0f171b" : "#f4f6f7", "text-background-opacity": 0.9 } },
+      { selector: "node:selected", style: { "border-width": 3, "border-color": "#0e6f74" } } ],
+    layout: { name: "preset" } });
+  // rings by hop distance from the subject
+  const root = cy.getElementById(gdata.root), depth = {};
+  cy.elements().bfs({ roots: root, directed: false, visit: (v, e, u, i, d) => { depth[v.id()] = d; } });
+  const max = Math.max(0, ...Object.values(depth));
+  cy.layout({ name: "concentric", concentric: n => max - (depth[n.id()] ?? max), levelWidth: () => 1, minNodeSpacing: 26, animate: false }).run();
+  cy.on("tap", "node", e => {
+    const d = e.target.data();
+    document.getElementById("ghop").textContent = `${TYPE_LABEL[d.type] || d.type}: ${d.label}  ` +
+      Object.entries(d.props || {}).filter(([k]) => !["name", "sourceRef"].includes(k)).map(([k, v]) => `${k}=${v}`).join("  ");
+  });
+  document.getElementById("ghop").textContent = `${gdata.subject}: ${gdata.nodes.length} records, ${gdata.edges.length} relationships. Rings = hops from the subject.`;
+}
+function listFindings() {
+  const el = document.getElementById("glist");
+  if (!gdata.findings.length) { el.innerHTML = '<span class="gnote">No problems found for this subject.</span>'; return; }
+  el.innerHTML = "";
+  gdata.findings.forEach((f, i) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "finding " + f.severity;
+    b.innerHTML = `<b>${esc(f.title)}</b><span>${esc(f.text)}</span><code>${esc(f.rule)} · ${f.nodes.length} records, ${f.edges.length} hops</code>`;
+    b.onclick = () => playFinding(i);
+    el.append(b);
+  });
+}
+function pathOrder(f) {
+  // walk the finding's elements outward from the subject so the replay follows the traversal
+  const ns = new Set(f.nodes), es = new Set(f.edges), seen = new Set([gdata.root]), order = [cy.getElementById(gdata.root)];
+  let frontier = [gdata.root];
+  while (frontier.length) {
+    const next = [];
+    for (const id of frontier) for (const e of cy.getElementById(id).connectedEdges()) {
+      if (!es.has(e.id()) || seen.has(e.id())) continue;
+      const other = e.source().id() === id ? e.target() : e.source();
+      if (!ns.has(other.id())) continue;
+      seen.add(e.id()); order.push(e);
+      if (!seen.has(other.id())) { seen.add(other.id()); order.push(other); next.push(other.id()); }
+    }
+    frontier = next;
+  }
+  for (const id of [...ns, ...es]) if (!seen.has(id)) order.push(cy.getElementById(id));
+  return order;
+}
+async function playFinding(i) {
+  const run = ++playing, f = gdata.findings[i];
+  document.querySelectorAll(".finding").forEach((b, j) => b.setAttribute("aria-current", String(i === j)));
+  cy.elements().removeClass("lit").addClass("faded");
+  const order = pathOrder(f).filter(x => x.length);
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let hop = 0;
+  for (const x of order) {
+    if (run !== playing) return;
+    x.removeClass("faded").addClass("lit");
+    if (x.isEdge()) {
+      hop++;
+      document.getElementById("ghop").textContent = `${f.title} · hop ${hop}: ${x.source().data("label")} -[${x.data("type")}]-> ${x.target().data("label")}`;
+      if (!reduce) await new Promise(r => setTimeout(r, 420));
+    }
+  }
+  cy.animate({ fit: { eles: cy.elements(".lit"), padding: 60 } }, { duration: reduce ? 0 : 400 });
+  document.getElementById("ghop").textContent = `${f.title} · ${hop} hops across ${new Set(order.filter(x => x.isNode()).map(x => x.data("type"))).size} kinds of record. ${f.text}`;
+}
+document.getElementById("gform").addEventListener("submit", e => { e.preventDefault(); const s = document.getElementById("gsubj").value.trim(); if (location.hash !== "#graph/" + s) location.hash = "#graph/" + encodeURIComponent(s); else loadGraph(s); });
+document.getElementById("greset").onclick = () => { playing++; if (!cy) return; cy.elements().removeClass("faded lit"); document.querySelectorAll(".finding").forEach(b => b.setAttribute("aria-current", "false")); cy.fit(undefined, 30); };
+document.getElementById("gfit").onclick = () => cy && cy.fit(undefined, 30);
+document.getElementById("gall").onclick = async () => { if (!gdata) return; for (let i = 0; i < gdata.findings.length; i++) { const run = playing + 1; await playFinding(i); if (run !== playing) return; await new Promise(r => setTimeout(r, 1500)); } };
+route();
+</script>
+</body>
+</html>

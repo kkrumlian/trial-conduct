@@ -1,0 +1,284 @@
+{
+ "files": [
+  {
+   "name": "clinical-S01.xml",
+   "bytes": 275832,
+   "odmVersion": "1.3.2",
+   "fileType": "Transactional",
+   "fileOID": "SYN-NEURO-301-clinical-S01",
+   "created": "2026-11-27T06:00:00",
+   "kind": "clinical",
+   "studies": [
+    "SYN-NEURO-301"
+   ],
+   "metaDataVersions": [
+    "v1",
+    "v2"
+   ],
+   "sites": [
+    "S01"
+   ],
+   "counts": {
+    "SubjectData": 33,
+    "StudyEventData": 223,
+    "FormData": 807,
+    "ItemData": 2173,
+    "AuditRecord": 5,
+    "Query": 0
+   }
+  },
+  {
+   "name": "clinical-S02.xml",
+   "bytes": 279740,
+   "odmVersion": "1.3.2",
+   "fileType": "Transactional",
+   "fileOID": "SYN-NEURO-301-clinical-S02",
+   "created": "2026-11-27T06:00:00",
+   "kind": "clinical",
+   "studies": [
+    "SYN-NEURO-301"
+   ],
+   "metaDataVersions": [
+    "v1",
+    "v2"
+   ],
+   "sites": [
+    "S02"
+   ],
+   "counts": {
+    "SubjectData": 33,
+    "StudyEventData": 229,
+    "FormData": 813,
+    "ItemData": 2190,
+    "AuditRecord": 12,
+    "Query": 0
+   }
+  },
+  {
+   "name": "clinical-S03.xml",
+   "bytes": 211637,
+   "odmVersion": "1.3.2",
+   "fileType": "Transactional",
+   "fileOID": "SYN-NEURO-301-clinical-S03",
+   "created": "2026-11-27T06:00:00",
+   "kind": "clinical",
+   "studies": [
+    "SYN-NEURO-301"
+   ],
+   "metaDataVersions": [
+    "v1",
+    "v2"
+   ],
+   "sites": [
+    "S03"
+   ],
+   "counts": {
+    "SubjectData": 33,
+    "StudyEventData": 165,
+    "FormData": 620,
+    "ItemData": 1659,
+    "AuditRecord": 6,
+    "Query": 0
+   }
+  },
+  {
+   "name": "clinical-S04.xml",
+   "bytes": 266905,
+   "odmVersion": "1.3.2",
+   "fileType": "Transactional",
+   "fileOID": "SYN-NEURO-301-clinical-S04",
+   "created": "2026-11-27T06:00:00",
+   "kind": "clinical",
+   "studies": [
+    "SYN-NEURO-301"
+   ],
+   "metaDataVersions": [
+    "v1",
+    "v2"
+   ],
+   "sites": [
+    "S04"
+   ],
+   "counts": {
+    "SubjectData": 33,
+    "StudyEventData": 217,
+    "FormData": 781,
+    "ItemData": 2089,
+    "AuditRecord": 7,
+    "Query": 0
+   }
+  },
+  {
+   "name": "clinical-S05.xml",
+   "bytes": 280781,
+   "odmVersion": "1.3.2",
+   "fileType": "Transactional",
+   "fileOID": "SYN-NEURO-301-clinical-S05",
+   "created": "2026-11-27T06:00:00",
+   "kind": "clinical",
+   "studies": [
+    "SYN-NEURO-301"
+   ],
+   "metaDataVersions": [
+    "v1",
+    "v2"
+   ],
+   "sites": [
+    "S05"
+   ],
+   "counts": {
+    "SubjectData": 32,
+    "StudyEventData": 228,
+    "FormData": 817,
+    "ItemData": 2204,
+    "AuditRecord": 9,
+    "Query": 0
+   }
+  },
+  {
+   "name": "clinical-S06.xml",
+   "bytes": 246491,
+   "odmVersion": "1.3.2",
+   "fileType": "Transactional",
+   "fileOID": "SYN-NEURO-301-clinical-S06",
+   "created": "2026-11-27T06:00:00",
+   "kind": "clinical",
+   "studies": [
+    "SYN-NEURO-301"
+   ],
+   "metaDataVersions": [
+    "v1",
+    "v2"
+   ],
+   "sites": [
+    "S06"
+   ],
+   "counts": {
+    "SubjectData": 32,
+    "StudyEventData": 197,
+    "FormData": 714,
+    "ItemData": 1922,
+    "AuditRecord": 16,
+    "Query": 0
+   }
+  },
+  {
+   "name": "clinical-S07.xml",
+   "bytes": 285144,
+   "odmVersion": "2.0",
+   "fileType": "Transactional",
+   "fileOID": "SYN-NEURO-301-clinical-S07",
+   "created": "2026-11-27T06:00:00",
+   "kind": "clinical",
+   "studies": [
+    "SYN-NEURO-301"
+   ],
+   "metaDataVersions": [
+    "v1",
+    "v2"
+   ],
+   "sites": [
+    "S07"
+   ],
+   "counts": {
+    "SubjectData": 32,
+    "StudyEventData": 193,
+    "FormData": 0,
+    "ItemData": 1890,
+    "AuditRecord": 12,
+    "Query": 4
+   }
+  },
+  {
+   "name": "clinical-S08.xml",
+   "bytes": 354700,
+   "odmVersion": "2.0",
+   "fileType": "Transactional",
+   "fileOID": "SYN-NEURO-301-clinical-S08",
+   "created": "2026-11-27T06:00:00",
+   "kind": "clinical",
+   "studies": [
+    "SYN-NEURO-301"
+   ],
+   "metaDataVersions": [
+    "v1",
+    "v2"
+   ],
+   "sites": [
+    "S08"
+   ],
+   "counts": {
+    "SubjectData": 32,
+    "StudyEventData": 246,
+    "FormData": 0,
+    "ItemData": 2351,
+    "AuditRecord": 15,
+    "Query": 8
+   }
+  },
+  {
+   "name": "metadata-odm2.xml",
+   "bytes": 33500,
+   "odmVersion": "2.0",
+   "fileType": "Snapshot",
+   "fileOID": "SYN-NEURO-301-metadata-2.0",
+   "created": "2026-11-27T06:00:00",
+   "kind": "metadata",
+   "studies": [
+    "SYN-NEURO-301"
+   ],
+   "metaDataVersions": [
+    "v1",
+    "v2"
+   ],
+   "sites": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S08"
+   ],
+   "counts": {
+    "StudyEventDef": 24,
+    "FormDef": 14,
+    "ItemDef": 32,
+    "CodeList": 6
+   }
+  },
+  {
+   "name": "metadata.xml",
+   "bytes": 27986,
+   "odmVersion": "1.3.2",
+   "fileType": "Snapshot",
+   "fileOID": "SYN-NEURO-301-metadata-1.3.2",
+   "created": "2026-11-27T06:00:00",
+   "kind": "metadata",
+   "studies": [
+    "SYN-NEURO-301"
+   ],
+   "metaDataVersions": [
+    "v1",
+    "v2"
+   ],
+   "sites": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S08"
+   ],
+   "counts": {
+    "StudyEventDef": 24,
+    "FormDef": 14,
+    "ItemDef": 32,
+    "CodeList": 6
+   }
+  }
+ ]
+}

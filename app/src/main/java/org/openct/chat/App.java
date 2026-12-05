@@ -1,0 +1,523 @@
+package org.openct.chat;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.concurrent.Executors;
+
+/**
+ * Trial Conduct chat: one Java process with an embedded ArcadeDB graph database, the study data loaded on first start, a chat web page,
+ * and an OpenAI model that answers by calling the read-only tools in {@link Tools}.
+ */
+public final class App {
+    static final ObjectMapper M = new ObjectMapper();
+    static final Map<String, String> ENV = System.getenv();
+
+    static String env(String k, String dflt) {
+        String v = ENV.get(k);
+        return v == null || v.isBlank() ? dflt : v;
+    }
+
+    // configuration (environment variables)
+    static final int PORT = Integer.parseInt(env("PORT", "3000"));
+    static final Path DATA_DIR = Path.of(env("DATA_DIR", "./data"));        // the graph (DATA_DIR/graph), OAuth key, users file
+    static final String BUNDLE = env("BUNDLE", "");                 // a .json.gz bundle on disk; default: the one inside the jar
+    static final String LOAD_ON_START = env("LOAD_ON_START", "auto").toLowerCase(); // auto | always | never
+    static final String OPENAI_KEY = env("OPENAI_API_KEY", "");
+    static final String OPENAI_BASE = env("OPENAI_BASE_URL", "https://api.openai.com/v1").replaceAll("/+$", "");
+    static final String MODEL = env("OPENAI_MODEL", "gpt-4.1");
+    static final LocalDate AS_OF = LocalDate.parse(env("CT_AS_OF", "2026-11-27"));
+    static final boolean CHAT = !OPENAI_KEY.isBlank();                 // the chat page needs an OpenAI key; MCP doesn't
+    static final boolean MCP = Boolean.parseBoolean(env("MCP_ENABLED", "true"));
+    static final int MAX_ROUNDS = Integer.parseInt(env("MAX_TOOL_ROUNDS", "8"));
+    static final int MAX_TOOL_CHARS = Integer.parseInt(env("MAX_TOOL_CHARS", "60000"));
+
+    static final Map<String, Object> status = Collections.synchronizedMap(new LinkedHashMap<>());
+    static volatile Db db;
+    static volatile Tools tools;
+    static volatile GraphView graph;
+    static final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(20)).build();
+
+    static void log(String s) { System.out.println(Instant.now() + " " + s); }
+
+    public static void main(String[] args) throws Exception {
+        status.put("phase", "starting");
+        status.put("detail", "");
+        status.put("subjects", null);
+        status.put("tools", List.of());
+        status.put("model", MODEL);
+        status.put("asOf", AS_OF.toString());
+        status.put("chat", CHAT);
+        status.put("mcp", MCP);
+        if (!CHAT) { status.put("model", "chat off (no OPENAI_API_KEY)"); log("OPENAI_API_KEY is not set: the chat page is off; the graph, ODM files and /mcp still work"); }
+        if (!Access.signInRequired()) log("WARNING: no APP_PASSWORD or APP_USERS_FILE; anyone who can reach the port can use the app" + (CHAT ? " and your OpenAI key" : ""));
+        Files.createDirectories(DATA_DIR);
+        OAuth.init(DATA_DIR);
+        if (MCP) log("MCP endpoint at /mcp; authentication: " + Mcp.describeAuth() + (Mcp.DEFAULT_STUDY.isBlank() ? "" : "; default study " + Mcp.DEFAULT_STUDY));
+
+        HttpServer server = HttpServer.create(new InetSocketAddress(PORT), 0);
+        server.setExecutor(Executors.newFixedThreadPool(16));
+        server.createContext("/api/health", ex -> json(ex, 200, status));
+        server.createContext("/api/login", App::login);
+        server.createContext("/api/logout", App::logout);
+        server.createContext("/api/me", ex -> {
+            Access.Principal p = principal(ex);
+            if (p != null) json(ex, 200, Map.of("user", p.user(), "signInRequired", Access.signInRequired(), "access", p.role(), "chat", CHAT));
+        });
+        server.createContext("/api/chat", App::chat);
+        server.createContext("/api/sources", App::sources);
+        server.createContext("/api/graph", ex -> {
+            Access.Principal p = principal(ex);
+            if (p == null) return;
+            if (graph == null) { json(ex, 503, Map.of("error", "not ready")); return; }
+            try {
+                Map<String, Object> g = graph.subject(param(ex, "subject"), param(ex, "study"));
+                json(ex, 200, p.unblinded() ? g : Access.redactGraph(g));
+            } catch (Exception e) { json(ex, 500, Map.of("error", String.valueOf(e.getMessage()))); }
+        });
+        server.createContext("/api/studies", App::studies);
+        server.createContext("/api/subjects", ex -> {
+            if (!authorized(ex)) return;
+            if (db == null || !"ready".equals(status.get("phase"))) { json(ex, 503, Map.of("error", "not ready")); return; }
+            String study = param(ex, "study");
+            json(ex, 200, Map.of("study", study == null ? "" : study, "subjects", db.read("""
+                    MATCH (s:StudySubject) WHERE $sid IS NULL OR s.studyId = $sid
+                    RETURN s.subjectKey AS subject, s.studyId AS study ORDER BY study, subject""", mapOf("sid", study))));
+        });
+        server.createContext("/", App::staticFile);
+        if (MCP) {
+            server.createContext("/mcp", Mcp::handle);
+            server.createContext("/.well-known/oauth-protected-resource", OAuth::protectedResource);
+            server.createContext("/.well-known/oauth-authorization-server", OAuth::authorizationServer);
+            server.createContext("/oauth/register", OAuth::register);
+            server.createContext("/oauth/authorize", OAuth::authorize);
+            server.createContext("/oauth/token", OAuth::token);
+        }
+        if (Boolean.parseBoolean(env("ENABLE_TOOL_ENDPOINT", "false"))) {
+            // debugging/testing only: POST {"name": tool, "args": {...}} runs one tool without the model
+            server.createContext("/api/tool-test", ex -> {
+                Access.Principal p = principal(ex);
+                if (p == null) return;
+                if (tools == null) { json(ex, 503, Map.of("error", "not ready")); return; }
+                JsonNode b = M.readTree(ex.getRequestBody());
+                json(ex, 200, Access.call(tools, b.path("name").asText(), M.convertValue(b.path("args"), Map.class), p));
+            });
+            log("tool test endpoint enabled at /api/tool-test");
+        }
+        server.start();
+        log("Trial Conduct chat listening on :" + PORT + " (model " + MODEL + ", as of " + AS_OF + ")");
+
+        try {
+            status.put("detail", "starting embedded ArcadeDB");
+            db = new Db(DATA_DIR.resolve("graph").toAbsolutePath().normalize());
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> { server.stop(0); db.close(); }));
+            ensureData();
+            tools = new Tools(db, AS_OF);
+            graph = new GraphView(db, AS_OF, tools);
+            List<String> names = new ArrayList<>();
+            tools.definitions().forEach(t -> names.add(t.get("function").get("name").asText()));
+            status.put("tools", names);
+            status.put("phase", "ready");
+            status.put("detail", "");
+            log("ready: " + status.get("subjects") + " subjects, tools " + names);
+        } catch (Exception e) {
+            status.put("phase", "error");
+            status.put("detail", String.valueOf(e.getMessage()));
+            log("startup failed: " + e);
+            e.printStackTrace();
+        }
+    }
+
+    static void ensureData() throws Exception {
+        long n = db.count("MATCH (s:StudySubject) RETURN count(s) AS n");
+        boolean load = LOAD_ON_START.equals("always") || (LOAD_ON_START.equals("auto") && n == 0);
+        if (!load) {
+            log("database already has " + n + " subjects; skipping load (LOAD_ON_START=" + LOAD_ON_START + ")");
+        } else {
+            status.put("phase", "loading");
+            if (n > 0) {
+                status.put("detail", "deleting existing data");
+                log("LOAD_ON_START=always: deleting the existing graph");
+                long deleted = 0, batch;
+                while ((batch = db.writeCount("MATCH (n) WITH n LIMIT 10000 DETACH DELETE n RETURN count(*) AS c")) > 0) deleted += batch;
+                log("deleted " + deleted + " nodes");
+            }
+            log("loading study data from " + (BUNDLE.isBlank() ? "the bundle in the jar" : BUNDLE));
+            status.put("detail", "loading study data");
+            try (InputStream in = BUNDLE.isBlank() ? App.class.getResourceAsStream("/bundle/ct-graph.json.gz") : Files.newInputStream(Path.of(BUNDLE))) {
+                if (in == null) throw new IllegalStateException("No data bundle in the jar and BUNDLE not set");
+                BundleLoader.load(db, in, App::log);
+            }
+            n = db.count("MATCH (s:StudySubject) RETURN count(s) AS n");
+        }
+        status.put("subjects", n);
+    }
+
+    // ------------------------------------------------------------------ sign-in (session cookie)
+    static final String COOKIE = "octsession";
+    static final long SESSION_SECONDS = 12 * 3600;
+    record Session(Access.Principal who, long expires) { }
+    static final Map<String, Session> sessions = new java.util.concurrent.ConcurrentHashMap<>();   // token -> who and expiry (epoch s)
+    static final Map<String, long[]> failures = new java.util.concurrent.ConcurrentHashMap<>();    // ip -> {count, lockedUntil}
+    static final java.security.SecureRandom RNG = new java.security.SecureRandom();
+
+    static String sessionToken(HttpExchange ex) {
+        for (String h : ex.getRequestHeaders().getOrDefault("Cookie", List.of()))
+            for (String part : h.split(";")) {
+                String p = part.trim();
+                if (p.startsWith(COOKIE + "=")) return p.substring(COOKIE.length() + 1);
+            }
+        return null;
+    }
+
+    static Access.Principal session(HttpExchange ex) {
+        String tok = sessionToken(ex);
+        if (tok == null) return null;
+        Session s = sessions.get(tok);
+        if (s == null) return null;
+        if (s.expires() < Instant.now().getEpochSecond()) { sessions.remove(tok); return null; }
+        Access.User u = Access.USERS.get(s.who().user());  // the user's current role, in case it changed
+        return u == null ? null : new Access.Principal(u.name(), u.unblinded(), "session");
+    }
+
+    static Access.Principal basicAuth(HttpExchange ex) {  // still accepted for scripts (curl -u), but never prompted for
+        String h = ex.getRequestHeaders().getFirst("Authorization");
+        if (h == null || !h.startsWith("Basic ")) return null;
+        try {
+            String dec = new String(Base64.getDecoder().decode(h.substring(6).trim()), StandardCharsets.UTF_8);
+            int i = dec.indexOf(':');
+            Access.User u = i > 0 ? Access.check(dec.substring(0, i), dec.substring(i + 1)) : null;
+            return u == null ? null : new Access.Principal(u.name(), u.unblinded(), "basic");
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /** True if the request may proceed; otherwise sends 401 (API calls) or a redirect to the sign-in page (pages). */
+    static boolean authorized(HttpExchange ex) throws IOException { return principal(ex) != null; }
+
+    /**
+     * Who is making the request, or null after sending 401 (API calls) or a redirect to the sign-in page (pages).
+     * With no users configured the app is open and everyone is unblinded, as before roles existed.
+     */
+    static Access.Principal principal(HttpExchange ex) throws IOException {
+        if (!Access.signInRequired()) return new Access.Principal("", true, "open");
+        Access.Principal p = session(ex);
+        if (p == null) p = basicAuth(ex);
+        if (p != null) return p;
+        if (ex.getRequestURI().getPath().startsWith("/api/")) {
+            json(ex, 401, Map.of("error", "Sign in required"));
+        } else {
+            ex.getResponseHeaders().set("Location", "/login");
+            ex.sendResponseHeaders(302, -1);
+            ex.close();
+        }
+        return null;
+    }
+
+    static String clientIp(HttpExchange ex) {
+        String fwd = ex.getRequestHeaders().getFirst("X-Forwarded-For");
+        return fwd != null ? fwd.split(",")[0].trim() : ex.getRemoteAddress().getAddress().getHostAddress();
+    }
+
+    static boolean secureRequest(HttpExchange ex) {
+        return "https".equalsIgnoreCase(ex.getRequestHeaders().getFirst("X-Forwarded-Proto"));
+    }
+
+    static void login(HttpExchange ex) throws IOException {
+        if (!"POST".equals(ex.getRequestMethod())) { ex.sendResponseHeaders(405, -1); ex.close(); return; }
+        String ip = clientIp(ex);
+        long now = Instant.now().getEpochSecond();
+        long[] f = failures.computeIfAbsent(ip, k -> new long[]{0, 0});
+        if (f[1] > now) { json(ex, 429, Map.of("error", "Too many attempts. Try again in a few minutes.")); return; }
+        JsonNode b;
+        try { b = M.readTree(ex.getRequestBody()); } catch (Exception e) { json(ex, 400, Map.of("error", "Invalid request")); return; }
+        String user = b.path("username").asText(""), pass = b.path("password").asText("");
+        Access.User u = Access.signInRequired() ? Access.check(user, pass) : new Access.User(user, "", true);
+        if (u != null) {
+            failures.remove(ip);
+            byte[] raw = new byte[32];
+            RNG.nextBytes(raw);
+            String tok = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+            sessions.put(tok, new Session(new Access.Principal(u.name(), u.unblinded(), "session"), now + SESSION_SECONDS));
+            sessions.entrySet().removeIf(e -> e.getValue().expires() < now);
+            ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=" + tok + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" + SESSION_SECONDS
+                    + (secureRequest(ex) ? "; Secure" : ""));
+            log("sign-in: " + user + " (" + (u.unblinded() ? "unblinded" : "blinded") + ") from " + ip);
+            json(ex, 200, Map.of("ok", true, "user", user, "access", u.unblinded() ? "unblinded" : "blinded"));
+        } else {
+            f[0]++;
+            if (f[0] >= 10) { f[1] = now + 300; f[0] = 0; log("sign-in locked for 5 minutes: " + ip); }
+            json(ex, 401, Map.of("error", "Wrong username or password."));
+        }
+    }
+
+    static void logout(HttpExchange ex) throws IOException {
+        String tok = sessionToken(ex);
+        if (tok != null) sessions.remove(tok);
+        ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
+        json(ex, 200, Map.of("ok", true));
+    }
+
+    // ------------------------------------------------------------------ studies (the study selector)
+    /** A query parameter, URL-decoded; null when absent or blank. */
+    static String param(HttpExchange ex, String name) {
+        String q = Optional.ofNullable(ex.getRequestURI().getRawQuery()).orElse("");
+        for (String kv : q.split("&")) {
+            int i = kv.indexOf('=');
+            if (i > 0 && kv.substring(0, i).equals(name)) {
+                String v = java.net.URLDecoder.decode(kv.substring(i + 1), StandardCharsets.UTF_8).trim();
+                return v.isEmpty() ? null : v;
+            }
+        }
+        return null;
+    }
+
+    static Map<String, Object> mapOf(Object... kv) {  // like Map.of, but allows null values
+        Map<String, Object> m = new HashMap<>();
+        for (int i = 0; i < kv.length; i += 2) m.put((String) kv[i], kv[i + 1]);
+        return m;
+    }
+
+    static List<Map<String, Object>> studyList() {
+        return db.read("""
+                MATCH (s:Study)
+                CALL (s) { OPTIONAL MATCH (x:StudySubject {studyId: s.studyId}) RETURN count(x) AS subjects }
+                CALL (s) { OPTIONAL MATCH (x:StudySubject {studyId: s.studyId})-[:ENROLLED_AT]->(site) RETURN count(DISTINCT site) AS sites }
+                CALL (s) { OPTIONAL MATCH (s)-[:HAS_PROTOCOL_VERSION]->(pv) RETURN count(pv) AS protocolVersions }
+                RETURN s.studyId AS studyId, s.title AS title, subjects, sites, protocolVersions,
+                       CASE WHEN toLower(coalesce(s.sourceRef, '')) CONTAINS '.xml' THEN 'CDISC ODM'
+                            WHEN toLower(coalesce(s.sourceRef, '')) CONTAINS '.json' THEN 'CDISC USDM' ELSE null END AS source
+                ORDER BY subjects DESC, studyId""", Map.of());
+    }
+
+    /** GET /api/studies -> the studies in the graph, and the one tools use when none is named. */
+    static void studies(HttpExchange ex) throws IOException {
+        if (!authorized(ex)) return;
+        if (db == null || !"ready".equals(status.get("phase"))) { json(ex, 503, Map.of("error", "not ready")); return; }
+        var list = studyList();
+        String dflt = list.isEmpty() ? "" : String.valueOf(list.get(0).get("studyId"));
+        for (var s : list) if (s.get("studyId").equals(Mcp.DEFAULT_STUDY)) dflt = Mcp.DEFAULT_STUDY;  // CT_STUDY, when it names a study in the graph
+        json(ex, 200, Map.of("studies", list, "default", dflt));
+    }
+
+    /** The study ID the page selected, if it names a study in the graph; null means all studies. */
+    static String selectedStudy(JsonNode body) {
+        String s = body.path("study").asText("").trim();
+        if (s.isEmpty() || s.equalsIgnoreCase("all")) return null;
+        return db.read("MATCH (s:Study {studyId: $s}) RETURN s.studyId AS id", Map.of("s", s)).isEmpty() ? null : s;
+    }
+
+    // ------------------------------------------------------------------ HTTP helpers
+    static boolean eq(String a, String b) {
+        return MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
+    }
+
+    static void json(HttpExchange ex, int code, Object body) throws IOException {
+        byte[] b = M.writeValueAsBytes(body);
+        ex.getResponseHeaders().set("Content-Type", "application/json");
+        ex.sendResponseHeaders(code, b.length);
+        try (OutputStream o = ex.getResponseBody()) { o.write(b); }
+    }
+
+    static final Map<String, String> TYPES = Map.of("html", "text/html; charset=utf-8", "js", "text/javascript; charset=utf-8",
+            "css", "text/css; charset=utf-8", "json", "application/json", "svg", "image/svg+xml", "png", "image/png");
+
+    static void staticFile(HttpExchange ex) throws IOException {
+        String p = ex.getRequestURI().getPath();
+        if (p.equals("/login")) p = "/login.html";
+        boolean open = p.equals("/login.html") || p.equals("/favicon.svg");
+        if (!open && !authorized(ex)) return;
+        if (p.equals("/")) p = "/index.html";
+        if (p.contains("..")) { ex.sendResponseHeaders(400, -1); ex.close(); return; }
+        try (InputStream in = App.class.getResourceAsStream("/static" + p)) {
+            if (in == null) { ex.sendResponseHeaders(404, -1); ex.close(); return; }
+            byte[] b = in.readAllBytes();
+            String ext = p.substring(p.lastIndexOf('.') + 1);
+            ex.getResponseHeaders().set("Content-Type", TYPES.getOrDefault(ext, "application/octet-stream"));
+            ex.sendResponseHeaders(200, b.length);
+            try (OutputStream o = ex.getResponseBody()) { o.write(b); }
+        }
+    }
+
+    // ------------------------------------------------------------------ ODM source files (the "ODM files" tab)
+    static final String SOURCES_DIR = env("SOURCES_DIR", "");   // a folder with *.xml + manifest.json; default: the copies in the jar
+
+    static InputStream source(String name) throws IOException {
+        if (!SOURCES_DIR.isBlank()) {
+            Path p = Path.of(SOURCES_DIR, name).normalize();
+            return p.startsWith(Path.of(SOURCES_DIR).normalize()) && Files.exists(p) ? Files.newInputStream(p) : null;
+        }
+        return App.class.getResourceAsStream("/sources/odm/" + name);
+    }
+
+    /** GET /api/sources -> manifest; GET /api/sources/odm/{file}[?download=1] -> the ODM XML exactly as loaded. */
+    static void sources(HttpExchange ex) throws IOException {
+        if (!authorized(ex)) return;
+        String path = ex.getRequestURI().getPath();
+        JsonNode manifest;
+        try (InputStream in = source("manifest.json")) {
+            if (in == null) { json(ex, 200, Map.of("files", List.of())); return; }
+            manifest = M.readTree(in);
+        }
+        if (path.equals("/api/sources") || path.equals("/api/sources/")) { json(ex, 200, manifest); return; }
+        String name = path.startsWith("/api/sources/odm/") ? path.substring("/api/sources/odm/".length()) : "";
+        boolean listed = false;
+        for (JsonNode f : manifest.path("files")) listed |= f.path("name").asText().equals(name);
+        if (!listed) { json(ex, 404, Map.of("error", "No ODM file named '" + name + "'")); return; }  // only files in the manifest
+        try (InputStream in = source(name)) {
+            if (in == null) { json(ex, 404, Map.of("error", "File missing: " + name)); return; }
+            byte[] b = in.readAllBytes();
+            ex.getResponseHeaders().set("Content-Type", "application/xml; charset=utf-8");
+            String q = ex.getRequestURI().getQuery();
+            if (q != null && q.contains("download=1")) ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + name + "\"");
+            ex.sendResponseHeaders(200, b.length);
+            try (OutputStream o = ex.getResponseBody()) { o.write(b); }
+        }
+    }
+
+    // ------------------------------------------------------------------ chat
+    static String systemPrompt(String study, Access.Principal who) {
+        StringBuilder studies = new StringBuilder();
+        boolean designOnly = false;
+        for (var s : studyList()) {
+            if (s.get("studyId").equals(study) && ((Number) s.get("subjects")).longValue() == 0) designOnly = true;
+            studies.append("\n  - ").append(s.get("studyId")).append(": ").append(s.get("title")).append(" (")
+                    .append(((Number) s.get("subjects")).longValue() == 0 ? "design only, no subject data" : s.get("subjects") + " subjects at " + s.get("sites") + " sites")
+                    .append(s.get("source") != null ? ", from " + s.get("source") : "").append(")");
+        }
+        String scope = study != null
+                ? "The user has selected study " + study + " in the app. Tools that take a `study` get " + study + " when you leave it out. "
+                  + "If the question names another study, pass that study explicitly; otherwise answer for " + study + " and say so. "
+                  + (designOnly
+                     ? study + " has design data only: no subjects, sites, visits that happened, values, adverse events, deviations, doses or kits. "
+                       + "For questions about those, start by saying " + study + " has no subject data (an empty tool result means that, not that all is well), "
+                       + "and suggest choosing a study with subject data at the top."
+                     : "Subject, visit and site questions are about " + study + ".")
+                : "The user is looking at all studies. Tools that take one `study` use the study with subject data when you leave it out; "
+                  + "say which study an answer covers, and when the question could mean more than one study, cover each or ask.";
+        return Tools.INSTRUCTIONS + "\n\n" + """
+                You are the assistant inside "Trial Conduct chat", used by clinical operations and data management staff.
+                - Answer with tool results only. Cite evidence inline: subject keys (e.g. S01-1011), visit OIDs (SE.W12), item OIDs, record keys.
+                - Prefer a short direct answer first, then a compact table or bullet list of the evidence. Use Markdown.
+                - Today is %s for all date logic (visits due, overdue, query age).
+                - If a question is outside the data (billing is not modelled), say so plainly.
+                - Studies in the graph:%s
+                - Scope: %s""".formatted(AS_OF, studies, scope) + (who.unblinded() ? "" : "\n" + Access.BLINDED_NOTE);
+    }
+
+    /** Tools whose definition has a `study` parameter: the selected study is filled in when the model leaves it out. */
+    static Set<String> studyTools(ArrayNode defs) {
+        Set<String> out = new HashSet<>();
+        for (JsonNode d : defs) if (d.path("function").path("parameters").path("properties").has("study")) out.add(d.path("function").path("name").asText());
+        return out;
+    }
+
+    static void chat(HttpExchange ex) throws IOException {
+        Access.Principal who = principal(ex);
+        if (who == null) return;
+        if (!"POST".equals(ex.getRequestMethod())) { ex.sendResponseHeaders(405, -1); ex.close(); return; }
+        if (!CHAT) { json(ex, 503, Map.of("error", "Chat is turned off on this server because no OPENAI_API_KEY is set. The Graph and ODM files tabs and the MCP endpoint (/mcp) still work.")); return; }
+        if (!"ready".equals(status.get("phase"))) { json(ex, 503, Map.of("error", "Not ready: " + status.get("phase") + " " + status.get("detail"))); return; }
+        JsonNode body;
+        try { body = M.readTree(ex.getRequestBody()); } catch (Exception e) { json(ex, 400, Map.of("error", "Invalid JSON")); return; }
+        List<JsonNode> history = new ArrayList<>();
+        for (JsonNode m : body.path("messages")) {
+            String role = m.path("role").asText();
+            if ((role.equals("user") || role.equals("assistant")) && m.path("content").isTextual()) history.add(m);
+        }
+        if (history.size() > 20) history = history.subList(history.size() - 20, history.size());
+        if (history.isEmpty() || !history.get(history.size() - 1).path("role").asText().equals("user")) {
+            json(ex, 400, Map.of("error", "Send messages ending with a user message.")); return;
+        }
+        ex.getResponseHeaders().set("Content-Type", "text/event-stream");
+        ex.getResponseHeaders().set("Cache-Control", "no-cache");
+        ex.sendResponseHeaders(200, 0);
+        try (OutputStream out = ex.getResponseBody()) {
+            ArrayNode messages = M.createArrayNode();
+            String study = selectedStudy(body);
+            messages.addObject().put("role", "system").put("content", systemPrompt(study, who));
+            for (JsonNode m : history) messages.addObject().put("role", m.get("role").asText()).put("content", m.get("content").asText());
+            ArrayNode defs = Access.definitions(tools, who.unblinded());
+            Set<String> scoped = studyTools(defs);
+            try {
+                for (int round = 0; round <= MAX_ROUNDS; round++) {
+                    ObjectNode req = M.createObjectNode().put("model", MODEL);
+                    req.set("messages", messages);
+                    req.set("tools", defs);
+                    req.put("tool_choice", round == MAX_ROUNDS ? "none" : "auto");
+                    JsonNode resp = openai(req);
+                    JsonNode msg = resp.path("choices").path(0).path("message");
+                    ObjectNode keep = M.createObjectNode().put("role", "assistant");
+                    keep.set("content", msg.path("content"));
+                    if (msg.has("tool_calls") && msg.get("tool_calls").size() > 0) keep.set("tool_calls", msg.get("tool_calls"));
+                    messages.add(keep);
+                    if (!keep.has("tool_calls")) {
+                        send(out, "answer", Map.of("content", msg.path("content").asText(""), "usage", resp.path("usage")));
+                        break;
+                    }
+                    for (JsonNode call : msg.get("tool_calls")) {
+                        String id = call.path("id").asText(), name = call.path("function").path("name").asText();
+                        Map<String, Object> args;
+                        try { args = M.convertValue(M.readTree(call.path("function").path("arguments").asText("{}")), Map.class); }
+                        catch (Exception e) { args = new HashMap<>(); }
+                        if (args == null) args = new HashMap<>();
+                        if (study != null && scoped.contains(name) && (args.get("study") == null || String.valueOf(args.get("study")).isBlank())) args.put("study", study);
+                        send(out, "tool_call", Map.of("id", id, "name", name, "args", args));
+                        Map<String, Object> result = Access.call(tools, name, args, who);
+                        String text = M.writerWithDefaultPrettyPrinter().writeValueAsString(result);
+                        boolean isError = result.containsKey("error");
+                        send(out, "tool_result", Map.of("id", id, "name", name, "isError", isError, "chars", text.length(),
+                                "preview", text.substring(0, Math.min(6000, text.length()))));
+                        messages.addObject().put("role", "tool").put("tool_call_id", id)
+                                .put("content", text.substring(0, Math.min(MAX_TOOL_CHARS, text.length())));
+                    }
+                }
+            } catch (Exception e) {
+                log("chat error: " + e.getMessage());
+                send(out, "error", Map.of("message", String.valueOf(e.getMessage())));
+            }
+            send(out, "done", Map.of());
+        }
+    }
+
+    static void send(OutputStream out, String event, Object data) throws IOException {
+        out.write(("event: " + event + "\ndata: " + M.writeValueAsString(data) + "\n\n").getBytes(StandardCharsets.UTF_8));
+        out.flush();
+    }
+
+    static JsonNode openai(ObjectNode req) throws Exception {
+        HttpRequest r = HttpRequest.newBuilder(URI.create(OPENAI_BASE + "/chat/completions"))
+                .timeout(Duration.ofSeconds(120))
+                .header("Authorization", "Bearer " + OPENAI_KEY)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(M.writeValueAsString(req))).build();
+        HttpResponse<String> resp = http.send(r, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() / 100 != 2) {
+            String detail = resp.body();
+            try { detail = M.readTree(resp.body()).path("error").path("message").asText(detail); } catch (Exception ignored) { }
+            throw new IOException("OpenAI API error " + resp.statusCode() + ": " + detail);
+        }
+        return M.readTree(resp.body());
+    }
+}

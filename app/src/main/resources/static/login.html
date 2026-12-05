@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Trial Conduct Chat</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+:root{
+  --bg:#f4f6f7; --panel:#ffffff; --ink:#15232b; --muted:#5d6d75; --line:#d6dde1; --accent:#0e6f74; --accent-ink:#ffffff;
+  --err:#b3261e; --err-soft:#fbe3e1;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0f171b; --panel:#16222a; --ink:#e3ebee; --muted:#93a4ac; --line:#2a3a43; --accent:#4fc1c4; --accent-ink:#0f171b;
+  --err:#ff8a80; --err-soft:#3d1c1a; color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);display:grid;place-items:center;
+  padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+.card{width:100%;max-width:380px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:28px 26px 22px;display:grid;gap:18px}
+.brand{display:flex;align-items:center;gap:10px}
+.brand img{width:30px;height:30px}
+.brand h1{margin:0;font-size:18px;font-weight:650}
+.lede{margin:0;color:var(--muted);font-size:14px}
+form{display:grid;gap:14px}
+label{display:grid;gap:5px;font-size:13px;font-weight:600}
+input{font:inherit;font-weight:400;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink)}
+input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{font:inherit;font-weight:600;border:0;border-radius:9px;padding:11px;background:var(--accent);color:var(--accent-ink);cursor:pointer}
+button[disabled]{opacity:.55;cursor:default}
+.error{background:var(--err-soft);color:var(--err);border-radius:8px;padding:8px 10px;font-size:14px}
+.foot{margin:0;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:12px}
+.foot code{font-family:var(--mono);font-size:11.5px}
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="brand"><img src="/favicon.svg" alt=""><h1>Trial Conduct Chat</h1></div>
+  <p class="lede">Sign in to ask questions about the clinical trial graph.</p>
+  <form id="f" novalidate>
+    <label for="u">Username<input id="u" name="username" autocomplete="username" required autofocus></label>
+    <label for="p">Password<input id="p" name="password" type="password" autocomplete="current-password" required></label>
+    <div class="error" id="err" hidden></div>
+    <button id="b" type="submit">Sign in</button>
+  </form>
+  <p class="foot">The username and password are set by whoever runs this app (<code>APP_USER</code> and <code>APP_PASSWORD</code>). Data shown is synthetic.</p>
+</main>
+<script>
+const f = document.getElementById("f"), err = document.getElementById("err"), btn = document.getElementById("b");
+f.addEventListener("submit", async e => {
+  e.preventDefault();
+  const username = f.username.value.trim(), password = f.password.value;
+  if (!username || !password) { err.textContent = "Enter your username and password."; err.hidden = false; return; }
+  btn.disabled = true; btn.textContent = "Signing in…"; err.hidden = true;
+  try {
+    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) { location.replace("/" + (location.hash || "")); return; }
+    err.textContent = d.error || "Sign-in failed."; err.hidden = false; f.password.value = ""; f.password.focus();
+  } catch { err.textContent = "Can't reach the server. Check that the app is running."; err.hidden = false; }
+  btn.disabled = false; btn.textContent = "Sign in";
+});
+</script>
+</body>
+</html>

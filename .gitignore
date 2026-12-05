@@ -1,0 +1,19 @@
+# build output and local data
+app/target/
+app/data/
+app/log/
+*.jar
+neo4j-data/
+backups/
+
+# secrets: never commit
+.env
+*.env
+!.env.example
+app/data/oauth-signing.key
+
+# python and OS noise
+__pycache__/
+*.pyc
+.venv/
+.DS_Store

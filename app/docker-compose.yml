@@ -1,0 +1,15 @@
+# Run on the remote machine from this folder:  cp .env.example .env  (fill it in), then  docker compose up -d --build
+services:
+  trial-conduct-chat:
+    build:
+      context: ..
+      dockerfile: app/Dockerfile
+    env_file: .env
+    ports:
+      - "3000:3000"          # put a TLS reverse proxy (Caddy, nginx) in front for internet access
+    volumes:
+      - ct-data:/data        # the embedded ArcadeDB database and OAuth key; survives restarts and rebuilds
+    restart: unless-stopped
+    mem_limit: 3g
+volumes:
+  ct-data:
