@@ -104,10 +104,22 @@ nav.tabs a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .schat:hover button,.schat:focus-within button,.schat[aria-current="true"] button{opacity:1}
 .schat button:hover{color:var(--ink);background:var(--bg)} .schat button:focus-visible{opacity:1;outline:2px solid var(--accent)}
 .snote{font-size:12.5px;color:var(--muted);padding:4px 8px}
-.sfoot{border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:13px}
-.sfoot a{color:var(--muted);text-decoration:none} .sfoot a:hover,.sfoot a[aria-current="page"]{color:var(--ink);font-weight:600}
-.sfoot .pill{margin-left:0}
-.sfoot .who{color:var(--muted);font-size:12.5px;flex:1 1 60%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sfoot{border-top:1px solid var(--line);padding:8px 8px calc(8px + env(safe-area-inset-bottom));position:relative}
+.acct{all:unset;cursor:pointer;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:9px}
+.acct:hover,.acct[aria-expanded="true"]{background:var(--user)} .acct:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.acct .av{width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-weight:650;font-size:14px;flex:none;text-transform:uppercase}
+.acct .nm{display:grid;min-width:0;line-height:1.25;flex:1}
+.acct .nm b{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct .nm span{font-size:12px;color:var(--muted)}
+.acct .chev{color:var(--muted);font-size:16px}
+.amenu{position:absolute;left:8px;right:8px;bottom:calc(100% - 4px);background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:5px;display:grid;z-index:40}
+.amenu[hidden]{display:none}
+.amenu a,.amenu button{all:unset;cursor:pointer;padding:8px 10px;border-radius:7px;font-size:14px;color:var(--ink)}
+.amenu a[hidden],.amenu button[hidden]{display:none}
+.amenu a:hover,.amenu button:hover,.amenu a:focus-visible,.amenu button:focus-visible{background:var(--user)}
+.amenu a[aria-current="page"]{font-weight:600}
+.sdot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--muted);margin-left:2px}
+.sdot.ready{background:var(--ok)} .sdot.loading{background:var(--warn)} .sdot.error{background:var(--err)}
 .appcol{flex:1;min-width:0;display:flex;flex-direction:column;height:100%}
 .studybar{display:flex;align-items:center;gap:12px;padding:8px max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line);background:var(--panel);min-height:50px;box-sizing:border-box}
 .stitle{display:flex;align-items:center;gap:8px;min-width:0;font-size:15px}
@@ -274,14 +286,19 @@ a.graphlink{font-size:13px;color:var(--accent);text-decoration:none} a.graphlink
 </head>
 <body>
 <aside class="side" id="side" aria-label="Studies and chats">
-  <div class="sbrand"><img src="/favicon.svg" alt=""><span>Trial Conduct</span><button class="iconbtn" id="sclose" type="button" aria-label="Close the menu">×</button></div>
+  <div class="sbrand"><img src="/favicon.svg" alt=""><span>Trial Conduct</span><span class="sdot loading" id="pill" role="status" aria-label="Starting" title="Starting"></span><button class="iconbtn" id="sclose" type="button" aria-label="Close the menu">×</button></div>
   <button class="snewchat" id="newchat" type="button">+ New chat</button>
   <div class="slabel"><span>Studies</span><button id="newstudy" type="button" hidden>+ New study</button></div>
   <nav class="snav" id="snav" aria-label="Studies and their chats"></nav>
   <div class="sfoot">
-    <a href="#studies" id="tab-studies">Manage studies</a><a href="#about" id="tab-about">About</a>
-    <span class="pill" id="pill">starting</span>
-    <span class="who" id="who"></span><button class="ghost" id="signout" type="button" hidden>Sign out</button>
+    <div class="amenu" id="amenu" role="menu" hidden>
+      <a href="#studies" id="tab-studies" role="menuitem" hidden>Manage studies</a>
+      <a href="#about" id="tab-about" role="menuitem">About</a>
+      <button type="button" id="signout" role="menuitem" hidden>Sign out</button>
+    </div>
+    <button class="acct" id="acct" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="amenu">
+      <span class="av" id="av" aria-hidden="true">?</span><span class="nm"><b id="who">Signed in</b><span id="role"></span></span><span class="chev" aria-hidden="true">⋯</span>
+    </button>
   </div>
 </aside>
 <div class="scrim" id="scrim"></div>
@@ -447,10 +464,24 @@ fetch("/api/me").then(r => r.ok ? r.json() : null).then(m => {
   me = m || {};
   if (me.admin) { document.getElementById("newstudy").hidden = false; document.getElementById("snew").hidden = false; }
   if (!document.getElementById("view-studies").hidden) showStudies(false);
-  if (m && m.signInRequired) { const b = document.getElementById("signout"); b.hidden = false; b.title = "Signed in as " + m.user + (m.access ? " (" + m.access + " access)" : ""); }
-  if (m && m.user) { const w = document.getElementById("who"); w.textContent = m.user + (m.admin ? " · admin" : ""); w.title = "Signed in as " + m.user + (m.access ? " (" + m.access + " access)" : ""); }
+  if (m && m.signInRequired) document.getElementById("signout").hidden = false;
+  document.getElementById("tab-studies").hidden = !me.admin;
+  if (m && m.user) {
+    const role = m.admin ? "Admin" : m.access === "unblinded" ? "Unblinded" : "Blinded";
+    document.getElementById("who").textContent = m.user;
+    document.getElementById("role").textContent = role + (m.tenant && m.tenant !== "default" ? " · " + (m.tenantName || m.tenant) : "");
+    document.getElementById("av").textContent = m.user.trim().charAt(0) || "?";
+    document.getElementById("acct").title = `Signed in as ${m.user} (${m.access || role.toLowerCase()} access)`;
+  }
   if (!document.getElementById("view-settings").hidden) renderSettings();
 }).catch(() => {});
+// the account menu: Manage studies (admins), About, Sign out
+const acct = document.getElementById("acct"), amenu = document.getElementById("amenu");
+function menu(open) { amenu.hidden = !open; acct.setAttribute("aria-expanded", String(open)); if (open) amenu.querySelector("a:not([hidden]),button:not([hidden])")?.focus(); }
+acct.onclick = () => menu(amenu.hidden);
+amenu.addEventListener("click", () => menu(false));
+document.addEventListener("click", e => { if (!amenu.hidden && !amenu.contains(e.target) && !acct.contains(e.target)) menu(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !amenu.hidden) { menu(false); acct.focus(); } });
 document.getElementById("signout").onclick = async () => { await fetch("/api/logout", { method: "POST" }); location.href = "/login"; };
 const SUGGESTIONS = [
   "Audit subject S08-1003 end to end: check every visit against the protocol schedule for their arm and protocol version, their consent, and the deviations on file. What's wrong, and which collected data is affected?",
@@ -743,9 +774,9 @@ async function poll() {
     const s = await (await fetch("/api/health")).json();
     const pill = $("#pill");
     ready = s.phase === "ready";
-    pill.className = "pill " + (ready ? "ready" : s.phase === "error" ? "error" : "loading");
-    pill.textContent = ready ? `ready · ${s.subjects} subjects` : s.phase === "loading" ? "loading data" : s.phase;
-    pill.title = s.detail || "";
+    pill.className = "sdot " + (ready ? "ready" : s.phase === "error" ? "error" : "loading");
+    const st = ready ? `Ready · ${s.subjects} subjects loaded` : s.phase === "loading" ? "Loading data" : s.phase;
+    pill.title = st + (s.detail ? ` (${s.detail})` : ""); pill.setAttribute("aria-label", st);
     if (ready && !studies.length) loadStudies();
     if (!ready && s.phase !== "error") setTimeout(poll, 2000);
   } catch { setTimeout(poll, 3000); }

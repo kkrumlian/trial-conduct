@@ -15,8 +15,8 @@ and other MCP clients. One Java process holds everything:
   like projects in ChatGPT or Claude. Chats are saved on the server per user, per study and per tenant
   (`DATA_DIR/chats/<user>/` in the default tenant, `DATA_DIR/tenants/<tenant>/chats/<user>/` in others), with the
   lookups behind each answer, and can be renamed or deleted. A chat made with unblinded access is never shown to the
-  same user once they're blinded. **New chat** and **+ New study** sit at the top of the sidebar; Manage studies,
-  About and sign out at the bottom. On a phone the sidebar opens from the ☰ button.
+  same user once they're blinded. **New chat** and **+ New study** sit at the top of the sidebar; your account
+  menu (Manage studies for admins, About, Sign out) at the bottom, and a status dot next to the logo. On a phone the sidebar opens from the ☰ button.
 - **Chat page** with the lookups behind every answer, protected by a login when `APP_PASSWORD` is set.
 - **Graph tab**: one subject's records as a graph (rings = hops from the subject) and each rule finding replayed
   hop by hop along the relationships that prove it. Answers in the chat that look at a subject link straight to it
