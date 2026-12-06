@@ -60,55 +60,58 @@ public final class App {
     static final int MAX_ROUNDS = Integer.parseInt(env("MAX_TOOL_ROUNDS", "8"));
     static final int MAX_TOOL_CHARS = Integer.parseInt(env("MAX_TOOL_CHARS", "60000"));
 
+    /** App-wide facts for /api/health; each tenant's own phase, detail and subject count are added per request. */
     static final Map<String, Object> status = Collections.synchronizedMap(new LinkedHashMap<>());
-    static volatile Db db;
-    static volatile Tools tools;
-    static volatile GraphView graph;
     static final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(20)).build();
 
     static void log(String s) { System.out.println(Instant.now() + " " + s); }
 
     public static void main(String[] args) throws Exception {
-        status.put("phase", "starting");
-        status.put("detail", "");
-        status.put("subjects", null);
         status.put("tools", List.of());
         status.put("model", MODEL);
         status.put("asOf", AS_OF.toString());
         status.put("chat", CHAT);
         status.put("mcp", MCP);
+        status.put("tenants", Tenant.ALL.size());
         if (!CHAT) { status.put("model", "chat off (no OPENAI_API_KEY)"); log("OPENAI_API_KEY is not set: the chat page is off; the graph, ODM files and /mcp still work"); }
         if (!Access.signInRequired()) log("WARNING: no APP_PASSWORD or APP_USERS_FILE; anyone who can reach the port can use the app" + (CHAT ? " and your OpenAI key" : ""));
         Files.createDirectories(DATA_DIR);
         OAuth.init(DATA_DIR);
         if (MCP) log("MCP endpoint at /mcp; authentication: " + Mcp.describeAuth() + (Mcp.DEFAULT_STUDY.isBlank() ? "" : "; default study " + Mcp.DEFAULT_STUDY));
+        log("tenants: " + String.join(", ", Tenant.ALL.keySet()) + "; users: " + Access.USERS.size());
 
         HttpServer server = HttpServer.create(new InetSocketAddress(PORT), 0);
         server.setExecutor(Executors.newFixedThreadPool(16));
-        server.createContext("/api/health", ex -> json(ex, 200, status));
+        server.createContext("/api/health", App::health);
         server.createContext("/api/login", App::login);
         server.createContext("/api/logout", App::logout);
         server.createContext("/api/me", ex -> {
             Access.Principal p = principal(ex);
-            if (p != null) json(ex, 200, Map.of("user", p.user(), "signInRequired", Access.signInRequired(), "access", p.role(), "chat", CHAT));
+            if (p == null) return;
+            Tenant t = Tenant.of(p);
+            json(ex, 200, mapOf("user", p.user(), "signInRequired", Access.signInRequired(), "access", p.role(), "chat", CHAT,
+                    "admin", p.admin(), "tenant", t.id, "tenantName", t.name));
         });
         server.createContext("/api/chat", App::chat);
         server.createContext("/api/sources", App::sources);
         server.createContext("/api/graph", ex -> {
             Access.Principal p = principal(ex);
             if (p == null) return;
-            if (graph == null) { json(ex, 503, Map.of("error", "not ready")); return; }
+            Tenant t = Tenant.of(p);
+            if (!t.ready() || t.graph == null) { json(ex, 503, Map.of("error", "not ready")); return; }
             try {
-                Map<String, Object> g = graph.subject(param(ex, "subject"), param(ex, "study"));
+                Map<String, Object> g = t.graph.subject(param(ex, "subject"), param(ex, "study"));
                 json(ex, 200, p.unblinded() ? g : Access.redactGraph(g));
             } catch (Exception e) { json(ex, 500, Map.of("error", String.valueOf(e.getMessage()))); }
         });
         server.createContext("/api/studies", App::studies);
         server.createContext("/api/subjects", ex -> {
-            if (!authorized(ex)) return;
-            if (db == null || !"ready".equals(status.get("phase"))) { json(ex, 503, Map.of("error", "not ready")); return; }
+            Access.Principal p = principal(ex);
+            if (p == null) return;
+            Tenant t = Tenant.of(p);
+            if (!t.ready()) { json(ex, 503, Map.of("error", "not ready")); return; }
             String study = param(ex, "study");
-            json(ex, 200, Map.of("study", study == null ? "" : study, "subjects", db.read("""
+            json(ex, 200, Map.of("study", study == null ? "" : study, "subjects", t.db.read("""
                     MATCH (s:StudySubject) WHERE $sid IS NULL OR s.studyId = $sid
                     RETURN s.subjectKey AS subject, s.studyId AS study ORDER BY study, subject""", mapOf("sid", study))));
         });
@@ -126,80 +129,50 @@ public final class App {
             server.createContext("/api/tool-test", ex -> {
                 Access.Principal p = principal(ex);
                 if (p == null) return;
-                if (tools == null) { json(ex, 503, Map.of("error", "not ready")); return; }
+                Tenant t = Tenant.of(p);
+                if (!t.ready()) { json(ex, 503, Map.of("error", "not ready")); return; }
                 JsonNode b = M.readTree(ex.getRequestBody());
-                json(ex, 200, Access.call(tools, b.path("name").asText(), M.convertValue(b.path("args"), Map.class), p));
+                json(ex, 200, Access.call(t.tools, b.path("name").asText(), M.convertValue(b.path("args"), Map.class), p));
             });
             log("tool test endpoint enabled at /api/tool-test");
         }
         server.start();
         log("Trial Conduct chat listening on :" + PORT + " (model " + MODEL + ", as of " + AS_OF + ")");
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> { server.stop(0); Tenant.ALL.values().forEach(Tenant::close); }));
 
-        try {
-            db = openDb();
-            log("graph: " + db.describe());
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> { server.stop(0); db.close(); }));
-            ensureData();
-            tools = new Tools(db, AS_OF);
-            graph = new GraphView(db, AS_OF, tools);
-            List<String> names = new ArrayList<>();
-            tools.definitions().forEach(t -> names.add(t.get("function").get("name").asText()));
-            status.put("tools", names);
-            status.put("phase", "ready");
-            status.put("detail", "");
-            log("ready: " + status.get("subjects") + " subjects, tools " + names);
-        } catch (Exception e) {
-            status.put("phase", "error");
-            status.put("detail", String.valueOf(e.getMessage()));
-            log("startup failed: " + e);
-            e.printStackTrace();
+        checkSettings();
+        for (Tenant t : Tenant.ALL.values()) {
+            try {
+                t.start();
+                List<String> names = new ArrayList<>();
+                t.tools.definitions().forEach(d -> names.add(d.get("function").get("name").asText()));
+                status.put("tools", names);
+            } catch (Exception e) {
+                t.status.put("phase", "error");
+                t.status.put("detail", String.valueOf(e.getMessage()));
+                log("tenant " + t.id + ": startup failed: " + e);
+                e.printStackTrace();
+            }
         }
+        Tenant d = Tenant.defaultTenant();
+        log("ready: " + d.status.get("subjects") + " subjects in the default tenant, tools " + status.get("tools"));
     }
 
-    static Db openDb() {
+    static void checkSettings() {
         if (!List.of("auto", "always", "never").contains(LOAD_ON_START))
             throw new IllegalArgumentException("LOAD_ON_START must be auto, always or never, not '" + LOAD_ON_START + "'");
-        switch (GRAPH_MODE) {
-            case "embedded" -> {
-                status.put("detail", "starting embedded ArcadeDB");
-                return new EmbeddedDb(DATA_DIR.resolve("graph").toAbsolutePath().normalize());
-            }
-            case "remote" -> {
-                if (ARCADEDB_PASSWORD.isBlank()) throw new IllegalArgumentException("GRAPH_MODE=remote needs ARCADEDB_PASSWORD");
-                // a remote database may be shared or hosted: never wipe it unless that is asked for twice
-                if (LOAD_ON_START.equals("always") && !ARCADEDB_ALLOW_WIPE)
-                    throw new IllegalArgumentException("LOAD_ON_START=always would wipe the remote database " + ARCADEDB_DATABASE
-                            + " at " + ARCADEDB_URI + "; set ARCADEDB_ALLOW_WIPE=true as well if that is what you want");
-                status.put("detail", "connecting to ArcadeDB at " + ARCADEDB_URI);
-                return new RemoteDb(ARCADEDB_URI, ARCADEDB_USER, ARCADEDB_PASSWORD, ARCADEDB_DATABASE);
-            }
-            default -> throw new IllegalArgumentException("GRAPH_MODE must be embedded or remote, not '" + GRAPH_MODE + "'");
-        }
+        if (!List.of("embedded", "remote").contains(GRAPH_MODE))
+            throw new IllegalArgumentException("GRAPH_MODE must be embedded or remote, not '" + GRAPH_MODE + "'");
+        if (GRAPH_MODE.equals("remote") && ARCADEDB_PASSWORD.isBlank()) throw new IllegalArgumentException("GRAPH_MODE=remote needs ARCADEDB_PASSWORD");
     }
 
-    static void ensureData() throws Exception {
-        long n = db.count("MATCH (s:StudySubject) RETURN count(s) AS n");
-        boolean load = LOAD_ON_START.equals("always") || (LOAD_ON_START.equals("auto") && n == 0);
-        if (!load) {
-            log("database already has " + n + " subjects; skipping load (LOAD_ON_START=" + LOAD_ON_START + ")");
-        } else {
-            status.put("phase", "loading");
-            if (n > 0) {
-                status.put("detail", "deleting existing data");
-                log("LOAD_ON_START=always: deleting the existing graph (" + db.describe() + ")");
-                long deleted = 0, batch;
-                while ((batch = db.writeCount("MATCH (n) WITH n LIMIT 10000 DETACH DELETE n RETURN count(*) AS c")) > 0) deleted += batch;
-                log("deleted " + deleted + " nodes");
-            }
-            log("loading study data from " + (BUNDLE.isBlank() ? "the bundle in the jar" : BUNDLE));
-            status.put("detail", "loading study data");
-            try (InputStream in = BUNDLE.isBlank() ? App.class.getResourceAsStream("/bundle/ct-graph.json.gz") : Files.newInputStream(Path.of(BUNDLE))) {
-                if (in == null) throw new IllegalStateException("No data bundle in the jar and BUNDLE not set");
-                BundleLoader.load(db, in, App::log);
-            }
-            n = db.count("MATCH (s:StudySubject) RETURN count(s) AS n");
-        }
-        status.put("subjects", n);
+    /** GET /api/health: open to all; the caller's tenant when they are signed in, else the default tenant. */
+    static void health(HttpExchange ex) throws IOException {
+        Access.Principal p = Access.signInRequired() ? peek(ex) : principal(ex);
+        Tenant t = p == null ? Tenant.defaultTenant() : Tenant.of(p);
+        Map<String, Object> out = new LinkedHashMap<>(status);
+        synchronized (t.status) { out.putAll(t.status); }
+        json(ex, 200, out);
     }
 
     // ------------------------------------------------------------------ sign-in (session cookie)
@@ -226,7 +199,7 @@ public final class App {
         if (s == null) return null;
         if (s.expires() < Instant.now().getEpochSecond()) { sessions.remove(tok); return null; }
         Access.User u = Access.USERS.get(s.who().user());  // the user's current role, in case it changed
-        return u == null ? null : new Access.Principal(u.name(), u.unblinded(), "session");
+        return u == null ? null : Access.Principal.of(u, u.unblinded(), "session");
     }
 
     static Access.Principal basicAuth(HttpExchange ex) {  // still accepted for scripts (curl -u), but never prompted for
@@ -236,10 +209,17 @@ public final class App {
             String dec = new String(Base64.getDecoder().decode(h.substring(6).trim()), StandardCharsets.UTF_8);
             int i = dec.indexOf(':');
             Access.User u = i > 0 ? Access.check(dec.substring(0, i), dec.substring(i + 1)) : null;
-            return u == null ? null : new Access.Principal(u.name(), u.unblinded(), "basic");
+            return u == null ? null : Access.Principal.of(u, u.unblinded(), "basic");
         } catch (IllegalArgumentException e) {
             return null;
         }
+    }
+
+    /** Who is making the request, or null; never sends a response. */
+    static Access.Principal peek(HttpExchange ex) {
+        if (!Access.signInRequired()) return new Access.Principal("", true, "open", Tenant.DEFAULT_ID, true);
+        Access.Principal p = session(ex);
+        return p != null ? p : basicAuth(ex);
     }
 
     /** True if the request may proceed; otherwise sends 401 (API calls) or a redirect to the sign-in page (pages). */
@@ -250,7 +230,7 @@ public final class App {
      * With no users configured the app is open and everyone is unblinded, as before roles existed.
      */
     static Access.Principal principal(HttpExchange ex) throws IOException {
-        if (!Access.signInRequired()) return new Access.Principal("", true, "open");
+        if (!Access.signInRequired()) return new Access.Principal("", true, "open", Tenant.DEFAULT_ID, true);  // an open install: one person, who runs it
         Access.Principal p = session(ex);
         if (p == null) p = basicAuth(ex);
         if (p != null) return p;
@@ -282,18 +262,19 @@ public final class App {
         JsonNode b;
         try { b = M.readTree(ex.getRequestBody()); } catch (Exception e) { json(ex, 400, Map.of("error", "Invalid request")); return; }
         String user = b.path("username").asText(""), pass = b.path("password").asText("");
-        Access.User u = Access.signInRequired() ? Access.check(user, pass) : new Access.User(user, "", true);
+        Access.User u = Access.signInRequired() ? Access.check(user, pass) : new Access.User(user, "", true, true, Tenant.DEFAULT_ID);
         if (u != null) {
             failures.remove(ip);
             byte[] raw = new byte[32];
             RNG.nextBytes(raw);
             String tok = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
-            sessions.put(tok, new Session(new Access.Principal(u.name(), u.unblinded(), "session"), now + SESSION_SECONDS));
+            sessions.put(tok, new Session(Access.Principal.of(u, u.unblinded(), "session"), now + SESSION_SECONDS));
             sessions.entrySet().removeIf(e -> e.getValue().expires() < now);
             ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=" + tok + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" + SESSION_SECONDS
                     + (secureRequest(ex) ? "; Secure" : ""));
-            log("sign-in: " + user + " (" + (u.unblinded() ? "unblinded" : "blinded") + ") from " + ip);
-            json(ex, 200, Map.of("ok", true, "user", user, "access", u.unblinded() ? "unblinded" : "blinded"));
+            Access.Principal who = Access.Principal.of(u, u.unblinded(), "session");
+            log("sign-in: " + user + " (" + who.role() + ", tenant " + u.tenant() + ") from " + ip);
+            json(ex, 200, Map.of("ok", true, "user", user, "access", who.role()));
         } else {
             f[0]++;
             if (f[0] >= 10) { f[1] = now + 300; f[0] = 0; log("sign-in locked for 5 minutes: " + ip); }
@@ -328,8 +309,8 @@ public final class App {
         return m;
     }
 
-    static List<Map<String, Object>> studyList() {
-        return db.read("""
+    static List<Map<String, Object>> studyList(Tenant t) {
+        return t.db.read("""
                 MATCH (s:Study)
                 CALL (s) { OPTIONAL MATCH (x:StudySubject {studyId: s.studyId}) RETURN count(x) AS subjects }
                 CALL (s) { OPTIONAL MATCH (x:StudySubject {studyId: s.studyId})-[:ENROLLED_AT]->(site) RETURN count(DISTINCT site) AS sites }
@@ -342,19 +323,21 @@ public final class App {
 
     /** GET /api/studies -> the studies in the graph, and the one tools use when none is named. */
     static void studies(HttpExchange ex) throws IOException {
-        if (!authorized(ex)) return;
-        if (db == null || !"ready".equals(status.get("phase"))) { json(ex, 503, Map.of("error", "not ready")); return; }
-        var list = studyList();
+        Access.Principal p = principal(ex);
+        if (p == null) return;
+        Tenant t = Tenant.of(p);
+        if (!t.ready()) { json(ex, 503, Map.of("error", "not ready")); return; }
+        var list = studyList(t);
         String dflt = list.isEmpty() ? "" : String.valueOf(list.get(0).get("studyId"));
         for (var s : list) if (s.get("studyId").equals(Mcp.DEFAULT_STUDY)) dflt = Mcp.DEFAULT_STUDY;  // CT_STUDY, when it names a study in the graph
         json(ex, 200, Map.of("studies", list, "default", dflt));
     }
 
     /** The study ID the page selected, if it names a study in the graph; null means all studies. */
-    static String selectedStudy(JsonNode body) {
+    static String selectedStudy(Tenant t, JsonNode body) {
         String s = body.path("study").asText("").trim();
         if (s.isEmpty() || s.equalsIgnoreCase("all")) return null;
-        return db.read("MATCH (s:Study {studyId: $s}) RETURN s.studyId AS id", Map.of("s", s)).isEmpty() ? null : s;
+        return t.db.read("MATCH (s:Study {studyId: $s}) RETURN s.studyId AS id", Map.of("s", s)).isEmpty() ? null : s;
     }
 
     // ------------------------------------------------------------------ HTTP helpers
@@ -426,10 +409,10 @@ public final class App {
     }
 
     // ------------------------------------------------------------------ chat
-    static String systemPrompt(String study, Access.Principal who) {
+    static String systemPrompt(Tenant t, String study, Access.Principal who) {
         StringBuilder studies = new StringBuilder();
         boolean designOnly = false;
-        for (var s : studyList()) {
+        for (var s : studyList(t)) {
             if (s.get("studyId").equals(study) && ((Number) s.get("subjects")).longValue() == 0) designOnly = true;
             studies.append("\n  - ").append(s.get("studyId")).append(": ").append(s.get("title")).append(" (")
                     .append(((Number) s.get("subjects")).longValue() == 0 ? "design only, no subject data" : s.get("subjects") + " subjects at " + s.get("sites") + " sites")
@@ -467,7 +450,8 @@ public final class App {
         if (who == null) return;
         if (!"POST".equals(ex.getRequestMethod())) { ex.sendResponseHeaders(405, -1); ex.close(); return; }
         if (!CHAT) { json(ex, 503, Map.of("error", "Chat is turned off on this server because no OPENAI_API_KEY is set. The Graph and ODM files tabs and the MCP endpoint (/mcp) still work.")); return; }
-        if (!"ready".equals(status.get("phase"))) { json(ex, 503, Map.of("error", "Not ready: " + status.get("phase") + " " + status.get("detail"))); return; }
+        Tenant t = Tenant.of(who);
+        if (!t.ready()) { json(ex, 503, Map.of("error", "Not ready: " + t.status.get("phase") + " " + t.status.get("detail"))); return; }
         JsonNode body;
         try { body = M.readTree(ex.getRequestBody()); } catch (Exception e) { json(ex, 400, Map.of("error", "Invalid JSON")); return; }
         List<JsonNode> history = new ArrayList<>();
@@ -484,10 +468,10 @@ public final class App {
         ex.sendResponseHeaders(200, 0);
         try (OutputStream out = ex.getResponseBody()) {
             ArrayNode messages = M.createArrayNode();
-            String study = selectedStudy(body);
-            messages.addObject().put("role", "system").put("content", systemPrompt(study, who));
+            String study = selectedStudy(t, body);
+            messages.addObject().put("role", "system").put("content", systemPrompt(t, study, who));
             for (JsonNode m : history) messages.addObject().put("role", m.get("role").asText()).put("content", m.get("content").asText());
-            ArrayNode defs = Access.definitions(tools, who.unblinded());
+            ArrayNode defs = Access.definitions(t.tools, who.unblinded());
             Set<String> scoped = studyTools(defs);
             try {
                 for (int round = 0; round <= MAX_ROUNDS; round++) {
@@ -513,7 +497,7 @@ public final class App {
                         if (args == null) args = new HashMap<>();
                         if (study != null && scoped.contains(name) && (args.get("study") == null || String.valueOf(args.get("study")).isBlank())) args.put("study", study);
                         send(out, "tool_call", Map.of("id", id, "name", name, "args", args));
-                        Map<String, Object> result = Access.call(tools, name, args, who);
+                        Map<String, Object> result = Access.call(t.tools, name, args, who);
                         String text = M.writerWithDefaultPrettyPrinter().writeValueAsString(result);
                         boolean isError = result.containsKey("error");
                         send(out, "tool_result", Map.of("id", id, "name", name, "isError", isError, "chars", text.length(),

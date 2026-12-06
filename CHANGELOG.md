@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- **Tenants.** Every study, user, upload and setting now belongs to a tenant, and each tenant has its own graph
+  database (`DATA_DIR/tenants/<id>/graph` embedded, or `ARCADEDB_DATABASE_<id>` on a server, created when missing).
+  Self-hosted installs run one tenant, `default`, whose database stays in `DATA_DIR/graph`, so nothing changes for them;
+  hosted installs list more in `TENANTS` and put users in one with `tenant:username` in `APP_USERS_FILE`. The chat,
+  Graph tab, studies list, `/api/health` and `/mcp` answer from the signed-in person's tenant. Each tenant records its
+  studies and the bundle each came from in `studies.json`, so its database can be rebuilt. New role `admin`
+  (unblinded, may manage the tenant's studies); `APP_USER` is now an admin by default (`APP_USER_ROLE=admin`).
+  See [app/README.md](app/README.md#tenants).
 - **The app can use an ArcadeDB server instead of its embedded database.** `GRAPH_MODE=remote` connects over Bolt
   with the same `ARCADEDB_URI`, `ARCADEDB_USER`, `ARCADEDB_PASSWORD` and `ARCADEDB_DATABASE` settings as
   `core/graphdb.py`; `GRAPH_MODE=embedded` (the default) is unchanged. `LOAD_ON_START=auto` fills an empty remote

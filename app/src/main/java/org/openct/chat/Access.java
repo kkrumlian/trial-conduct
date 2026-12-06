@@ -24,12 +24,24 @@ import java.util.*;
 final class Access {
     private Access() { }
 
-    /** The person (or token) behind a request. {@code via} says how they signed in: session, basic, oauth, token or open. */
-    record Principal(String user, boolean unblinded, String via) {
-        String role() { return unblinded ? "unblinded" : "blinded"; }
+    /**
+     * The person (or token) behind a request. {@code via} says how they signed in: session, basic, oauth, token or open.
+     * {@code tenant} is the tenant whose data they see; {@code admin} may add, hide and delete studies in it.
+     */
+    record Principal(String user, boolean unblinded, String via, String tenant, boolean admin) {
+        /** A token or anonymous caller: the default tenant, not an admin. */
+        Principal(String user, boolean unblinded, String via) { this(user, unblinded, via, Tenant.DEFAULT_ID, false); }
+
+        static Principal of(User u, boolean unblinded, String via) { return new Principal(u.name(), unblinded, via, u.tenant(), u.admin()); }
+
+        String role() { return !unblinded ? "blinded" : admin ? "admin" : "unblinded"; }
     }
 
-    record User(String name, String password, boolean unblinded) { }
+    /** A user. Admins are always unblinded. */
+    record User(String name, String password, boolean unblinded, boolean admin, String tenant) { }
+
+    /** Roles: admin (unblinded, and manages the tenant's studies), unblinded, blinded. */
+    private record Role(boolean unblinded, boolean admin) { }
 
     /** Tools that show which treatment a subject gets, or (read_query) could be used to look it up. */
     static final Set<String> UNBLINDING_TOOLS = Set.of("subject_dosing", "drug_accountability", "read_query");
@@ -44,14 +56,19 @@ final class Access {
     static final Map<String, User> USERS = loadUsers();
 
     /**
-     * APP_USER / APP_PASSWORD is the first user (role APP_USER_ROLE, default unblinded, as before roles existed).
-     * APP_USERS_FILE adds more, one per line: {@code username role password} (role is blinded or unblinded; the
-     * password is the rest of the line; blank lines and lines starting with # are skipped).
+     * APP_USER / APP_PASSWORD is the first user, in the default tenant (role APP_USER_ROLE, default admin).
+     * APP_USERS_FILE adds more, one per line: {@code username role password} (role is admin, unblinded or blinded; the
+     * password is the rest of the line; blank lines and lines starting with # are skipped). A username written
+     * {@code tenant:username} puts the user in that tenant (one listed in TENANTS); they sign in as {@code username}.
      */
     static Map<String, User> loadUsers() {
         Map<String, User> users = new LinkedHashMap<>();
         String pw = App.env("APP_PASSWORD", "");
-        if (!pw.isBlank()) users.put(App.env("APP_USER", "admin"), new User(App.env("APP_USER", "admin"), pw, role(App.env("APP_USER_ROLE", "unblinded"), "APP_USER_ROLE")));
+        if (!pw.isBlank()) {
+            Role r = role(App.env("APP_USER_ROLE", "admin"), "APP_USER_ROLE");
+            String name = App.env("APP_USER", "admin");
+            users.put(name, new User(name, pw, r.unblinded(), r.admin(), Tenant.DEFAULT_ID));
+        }
         String file = App.env("APP_USERS_FILE", "");
         if (!file.isBlank()) {
             try {
@@ -62,7 +79,15 @@ final class Access {
                     if (l.isEmpty() || l.startsWith("#")) continue;
                     String[] p = l.split("\\s+", 3);
                     if (p.length < 3) throw new IllegalArgumentException(file + " line " + n + ": expected 'username role password'");
-                    users.put(p[0], new User(p[0], p[2], role(p[1], file + " line " + n)));
+                    String where = file + " line " + n, name = p[0], tenant = Tenant.DEFAULT_ID;
+                    int c = name.indexOf(':');
+                    if (c > 0) { tenant = name.substring(0, c).toLowerCase(); name = name.substring(c + 1); }
+                    if (Tenant.get(tenant) == null || !Tenant.get(tenant).id.equals(tenant))
+                        throw new IllegalArgumentException(where + ": tenant '" + tenant + "' is not in TENANTS");
+                    if (name.isEmpty()) throw new IllegalArgumentException(where + ": empty username");
+                    if (users.containsKey(name)) throw new IllegalArgumentException(where + ": user '" + name + "' is already defined; usernames are unique across tenants");
+                    Role r = role(p[1], where);
+                    users.put(name, new User(name, p[2], r.unblinded(), r.admin(), tenant));
                 }
             } catch (IOException e) {
                 throw new IllegalStateException("Can't read APP_USERS_FILE " + file + ": " + e.getMessage(), e);
@@ -71,11 +96,12 @@ final class Access {
         return Collections.unmodifiableMap(users);
     }
 
-    private static boolean role(String r, String where) {
+    private static Role role(String r, String where) {
         return switch (r.trim().toLowerCase()) {
-            case "unblinded" -> true;
-            case "blinded" -> false;
-            default -> throw new IllegalArgumentException(where + ": role must be 'blinded' or 'unblinded', not '" + r + "'");
+            case "admin" -> new Role(true, true);
+            case "unblinded" -> new Role(true, false);
+            case "blinded" -> new Role(false, false);
+            default -> throw new IllegalArgumentException(where + ": role must be 'admin', 'unblinded' or 'blinded', not '" + r + "'");
         };
     }
 

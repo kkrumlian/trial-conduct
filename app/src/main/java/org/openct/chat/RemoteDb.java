@@ -97,6 +97,33 @@ final class RemoteDb implements Db {
     @Override
     public String describe() { return "ArcadeDB server at " + uri + ", database " + database; }
 
+    /**
+     * Creates the database on the server if it doesn't exist yet (a new tenant's). Bolt can't create databases, so this
+     * uses ArcadeDB's HTTP API: ARCADEDB_HTTP_URL, by default port 2480 on the Bolt host.
+     */
+    static void ensureDatabase(String boltUri, String user, String password, String database) {
+        java.net.URI b = java.net.URI.create(boltUri);
+        String http = App.env("ARCADEDB_HTTP_URL", "http://" + b.getHost() + ":2480").replaceAll("/+$", "");
+        String auth = "Basic " + Base64.getEncoder().encodeToString((user + ":" + password).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        try {
+            var exists = java.net.http.HttpRequest.newBuilder(java.net.URI.create(http + "/api/v1/exists/" + database))
+                    .header("Authorization", auth).GET().build();
+            var r = App.http.send(exists, java.net.http.HttpResponse.BodyHandlers.ofString());
+            if (r.statusCode() == 200 && App.M.readTree(r.body()).path("result").asBoolean(false)) return;
+            var create = java.net.http.HttpRequest.newBuilder(java.net.URI.create(http + "/api/v1/server"))
+                    .header("Authorization", auth).header("Content-Type", "application/json")
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(App.M.writeValueAsString(Map.of("command", "create database " + database)))).build();
+            r = App.http.send(create, java.net.http.HttpResponse.BodyHandlers.ofString());
+            if (r.statusCode() / 100 != 2) throw new IllegalStateException("HTTP " + r.statusCode() + ": " + r.body());
+            App.log("created database " + database + " on the ArcadeDB server at " + http);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while creating database " + database, e);
+        } catch (Exception e) {
+            throw new IllegalStateException("Can't create database " + database + " through " + http + " (set ARCADEDB_HTTP_URL if the HTTP API is elsewhere): " + e.getMessage(), e);
+        }
+    }
+
     private static List<String> labels(Node n) {
         List<String> out = new ArrayList<>();
         n.labels().forEach(out::add);
