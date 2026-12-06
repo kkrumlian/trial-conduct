@@ -106,6 +106,7 @@ public final class App {
         });
         server.createContext("/api/studies", App::studies);
         server.createContext("/api/imports", Imports::handle);
+        server.createContext("/api/chats", Chats::handle);
         server.createContext("/api/subjects", ex -> {
             Access.Principal p = principal(ex);
             if (p == null) return;
@@ -514,7 +515,7 @@ public final class App {
         Access.Principal who = principal(ex);
         if (who == null) return;
         if (!"POST".equals(ex.getRequestMethod())) { ex.sendResponseHeaders(405, -1); ex.close(); return; }
-        if (!CHAT) { json(ex, 503, Map.of("error", "Chat is turned off on this server because no OPENAI_API_KEY is set. The Graph and ODM files tabs and the MCP endpoint (/mcp) still work.")); return; }
+        if (!CHAT) { json(ex, 503, Map.of("error", "Chat is turned off on this server because no OPENAI_API_KEY is set. The Graph, the study files and the MCP endpoint (/mcp) still work.")); return; }
         Tenant t = Tenant.of(who);
         if (!t.ready()) { json(ex, 503, Map.of("error", "Not ready: " + t.status.get("phase") + " " + t.status.get("detail"))); return; }
         JsonNode body;
@@ -524,16 +525,29 @@ public final class App {
             String role = m.path("role").asText();
             if ((role.equals("user") || role.equals("assistant")) && m.path("content").isTextual()) history.add(m);
         }
-        if (history.size() > 20) history = history.subList(history.size() - 20, history.size());
         if (history.isEmpty() || !history.get(history.size() - 1).path("role").asText().equals("user")) {
             json(ex, 400, Map.of("error", "Send messages ending with a user message.")); return;
         }
+        // a saved chat: its stored messages are the history, and the question is the last message sent
+        String chatId = body.path("chatId").asText("");
+        ObjectNode saved = null;
+        if (!chatId.isBlank()) {
+            saved = Chats.get(t, who, chatId);
+            if (saved == null) { json(ex, 404, Map.of("error", "No such chat")); return; }
+            JsonNode question = history.get(history.size() - 1);
+            history = new ArrayList<>();
+            for (JsonNode m : saved.path("messages")) history.add(m);
+            history.add(question);
+        }
+        if (history.size() > 20) history = history.subList(history.size() - 20, history.size());
         ex.getResponseHeaders().set("Content-Type", "text/event-stream");
         ex.getResponseHeaders().set("Cache-Control", "no-cache");
         ex.sendResponseHeaders(200, 0);
         try (OutputStream out = ex.getResponseBody()) {
             ArrayNode messages = M.createArrayNode();
-            String study = selectedStudy(t, body);
+            String study = saved != null ? selectedStudy(t, M.createObjectNode().put("study", saved.path("study").asText())) : selectedStudy(t, body);
+            String question = history.get(history.size() - 1).path("content").asText();
+            List<Map<String, Object>> steps = new ArrayList<>();
             messages.addObject().put("role", "system").put("content", systemPrompt(t, study, who));
             for (JsonNode m : history) messages.addObject().put("role", m.get("role").asText()).put("content", m.get("content").asText());
             ArrayNode defs = Access.definitions(t.tools, who.unblinded());
@@ -551,7 +565,18 @@ public final class App {
                     if (msg.has("tool_calls") && msg.get("tool_calls").size() > 0) keep.set("tool_calls", msg.get("tool_calls"));
                     messages.add(keep);
                     if (!keep.has("tool_calls")) {
-                        send(out, "answer", Map.of("content", msg.path("content").asText(""), "usage", resp.path("usage")));
+                        String answer = msg.path("content").asText("");
+                        // save the question and answer (with the lookups behind it) to the chat, or start one
+                        if (saved == null) saved = Chats.create(who, study, question);
+                        ArrayNode sm = (ArrayNode) saved.get("messages");
+                        sm.addObject().put("role", "user").put("content", question);
+                        ObjectNode a = sm.addObject().put("role", "assistant").put("content", answer);
+                        a.set("tools", M.valueToTree(steps));
+                        try {
+                            Chats.save(t, who, saved);
+                            send(out, "chat", Map.of("id", saved.get("id").asText(), "title", saved.get("title").asText(), "study", saved.get("study").asText()));
+                        } catch (IOException e) { log("can't save chat: " + e.getMessage()); }
+                        send(out, "answer", Map.of("content", answer, "usage", resp.path("usage")));
                         break;
                     }
                     for (JsonNode call : msg.get("tool_calls")) {
@@ -566,6 +591,8 @@ public final class App {
                         String text = M.writerWithDefaultPrettyPrinter().writeValueAsString(result);
                         boolean isError = result.containsKey("error");
                         send(out, "tool_result", Map.of("id", id, "name", name, "isError", isError, "chars", text.length(),
+                                "preview", text.substring(0, Math.min(6000, text.length()))));
+                        steps.add(mapOf("id", id, "name", name, "args", args, "isError", isError, "chars", text.length(),
                                 "preview", text.substring(0, Math.min(6000, text.length()))));
                         messages.addObject().put("role", "tool").put("tool_call_id", id)
                                 .put("content", text.substring(0, Math.min(MAX_TOOL_CHARS, text.length())));
