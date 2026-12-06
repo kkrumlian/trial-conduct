@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **App header.** The app is called Trial Conduct, with its logo in the header and on the sign-in page; the as-of date
+  and model name are gone from the header. The ODM files tab is gone too: each study's files now open from its
+  **Files** button on the Studies tab (`/#studies/<study>/files`; old `#odm` links go there).
 - **Demo study.** A fresh install (and, hosted, each new tenant) opens with the built-in bundle's studies loaded and
   labelled Demo: SYN-NEURO-301 (synthetic) and the LZZT pilot design. Admins can hide any study (kept, but left out of
   the selector and the assistant's study list) or delete it, which rebuilds the tenant's database from the other

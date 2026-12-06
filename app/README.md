@@ -15,15 +15,16 @@ and other MCP clients. One Java process holds everything:
 - **Graph tab**: one subject's records as a graph (rings = hops from the subject) and each rule finding replayed
   hop by hop along the relationships that prove it. Answers in the chat that look at a subject link straight to it
   (`/#graph/S08-1003`). Drawn with Cytoscape.js (MIT).
-- **ODM files tab**: the CDISC ODM files the graph was loaded from, exactly as received, with a summary of each,
-  an indented and coloured XML view, search within a file or across all files, and download.
+- **Study files**: on the Studies tab, each study's **Files** button opens the files it was loaded from (the CDISC ODM
+  files, built in or uploaded), exactly as received, with a summary of each, an indented and coloured XML view, search
+  within a file or across the study's files, and download (`/#studies/SYN-NEURO-301/files`).
 - **Remote MCP server** at `/mcp` (Streamable HTTP) with OAuth sign-in or bearer tokens, so people can add Trial
   Conduct as a custom connector in Claude or ChatGPT. See **[MCP.md](MCP.md)** for setup and how to connect.
 - **Blinded and unblinded users.** Blinded users don't get the dosing, drug accountability and Cypher tools, and arm
   assignment is hidden everywhere else (chat, MCP and the Graph tab). See [MCP.md](MCP.md#blinded-and-unblinded-access).
 - **Study selector** at the top: every study in the graph, or "All studies". It scopes the chat (tools that take a
-  `study` get the selected one unless the question names another study), the Graph tab's subjects and the ODM files
-  tab. The choice is kept in the URL (`/?study=H2Q-MC-LZZT`, `?study=all`) and in the browser.
+  `study` get the selected one unless the question names another study), the Graph tab's subjects and the
+  study files page. The choice is kept in the URL (`/?study=H2Q-MC-LZZT`, `?study=all`) and in the browser.
 
 ## Deploy on a remote machine (Docker)
 
@@ -69,7 +70,7 @@ OPENAI_API_KEY=sk-... APP_PASSWORD=change-me java -jar target/open-ct-chat.jar  
 | `ARCADEDB_ALLOW_WIPE` | `false` | remote mode: must be `true` as well before `LOAD_ON_START=always` may wipe the remote database |
 | `BUNDLE` | (bundle in the jar) | path to a different `.json.gz` bundle |
 | `MAX_TOOL_ROUNDS`, `MAX_TOOL_CHARS` | `8`, `60000` | limits per question |
-| `SOURCES_DIR` | (copies in the jar) | a folder of ODM files + `manifest.json` to show in the ODM tab instead |
+| `SOURCES_DIR` | (copies in the jar) | a folder of ODM files + `manifest.json` to show as the studies' files instead |
 | `CT_PYTHON`, `CT_CORE_DIR`, `CT_IMPORTER` | `python3`, `../core`, `importer/import_study.py` | how New study runs the Python importers (see [New study](#new-study)); `OSB_API_URL` / `OSB_TOKEN` for OpenStudyBuilder |
 | `DEMO_BUNDLE` | `true` with the built-in bundle, else `false` | whether the startup bundle's studies are labelled Demo |
 | `ENABLE_TOOL_ENDPOINT` | `false` | `POST /api/tool-test` runs one tool without the model (testing only; respects the caller's blinding) |
@@ -111,8 +112,8 @@ For a study added this way, **Design gaps** in the Studies tab reopens the gaps 
 tenant's database from its studies' bundles, so nothing of the old design is left.
 
 Everything about an import stays in `DATA_DIR/tenants/<tenant>/imports/<id>/`: the files as received, what was typed
-in (and a USDM copy of it), the gaps filled in, each bundle and report. ODM files of loaded studies appear in the ODM
-files tab. Settings: `CT_PYTHON` (a Python 3 with `rdflib` and `pyyaml`; default `python3`), `CT_CORE_DIR` (default
+in (and a USDM copy of it), the gaps filled in, each bundle and report. ODM files of loaded studies appear under the study's
+Files button. Settings: `CT_PYTHON` (a Python 3 with `rdflib` and `pyyaml`; default `python3`), `CT_CORE_DIR` (default
 `../core` next to the app), `CT_IMPORTER` (default `importer/import_study.py`), `IMPORT_MAX_MB` (200 per file),
 `IMPORT_TIMEOUT_SECONDS` (600). The Docker image includes Python, the core and the importer.
 
