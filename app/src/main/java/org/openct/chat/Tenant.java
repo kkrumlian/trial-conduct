@@ -143,9 +143,17 @@ final class Tenant {
         Set<String> known = new HashSet<>();
         for (var e : reg) known.add(String.valueOf(e.get("studyId")));
         boolean changed = false;
+        Set<String> startup = startupStudyIds();
         for (String s : ids)
             if (!known.contains(s)) {
-                reg.add(entry(s, "existing", null, null));
+                // a study the startup bundle holds was almost certainly loaded from it (by an earlier version), so it can be reloaded
+                reg.add(startup.contains(s) ? entry(s, "startup", STARTUP_BUNDLE, null) : entry(s, "existing", null, null));
+                changed = true;
+            }
+        for (var e : reg)   // recorded earlier with no bundle, but the startup bundle holds it
+            if (e.get("bundle") == null && startup.contains(String.valueOf(e.get("studyId")))) {
+                e.put("origin", "startup");
+                e.put("bundle", STARTUP_BUNDLE);
                 changed = true;
             }
         // and forget entries whose study is no longer in the database
@@ -161,6 +169,79 @@ final class Tenant {
         e.put("uploadId", uploadId);
         e.put("addedAt", Instant.now().toString());
         return e;
+    }
+
+    private static volatile Set<String> startupIds;
+
+    /** The study IDs in the startup bundle (read once). */
+    static Set<String> startupStudyIds() {
+        if (startupIds == null) {
+            Set<String> ids = new LinkedHashSet<>();
+            try (InputStream in = new java.util.zip.GZIPInputStream(Tenant.defaultTenant().startupBundle())) {
+                var b = App.M.readTree(in);
+                for (var step : b.path("steps"))
+                    if (step.path("cypher").asText().contains("MERGE (n:Study {"))
+                        for (var r : step.path("rows")) ids.add(r.path("id").path("studyId").asText());
+            } catch (Exception e) {
+                App.log("can't read the study IDs in the startup bundle: " + e.getMessage());
+            }
+            startupIds = ids;
+        }
+        return startupIds;
+    }
+
+    /** The startup bundle is the demo (synthetic data) unless BUNDLE points at another one; DEMO_BUNDLE overrides. */
+    static boolean startupIsDemo() { return Boolean.parseBoolean(App.env("DEMO_BUNDLE", String.valueOf(App.BUNDLE.isBlank()))); }
+
+    /** Hidden studies: still in the database, but left out of the study selector and the assistant's list of studies. */
+    @SuppressWarnings("unchecked")
+    Set<String> hiddenStudies() {
+        Object h = settings().get("hiddenStudies");
+        return h instanceof List<?> l ? new LinkedHashSet<>((List<String>) l) : new LinkedHashSet<>();
+    }
+
+    void setHidden(String studyId, boolean hidden) throws IOException {
+        synchronized (files) {
+            Map<String, Object> s = settings();
+            Set<String> h = hiddenStudies();
+            if (hidden) h.add(studyId); else h.remove(studyId);
+            s.put("hiddenStudies", new ArrayList<>(h));
+            saveSettings(s);
+        }
+    }
+
+    /**
+     * Takes a study out of the tenant: it and every study loaded from the same bundle (the demo bundle holds two) are
+     * dropped from studies.json, and the database is rebuilt from the bundles of the studies that remain.
+     * Returns the study IDs removed.
+     */
+    List<String> deleteStudy(String studyId) throws Exception {
+        List<Map<String, Object>> reg = studies();
+        Map<String, Object> e = reg.stream().filter(x -> studyId.equals(x.get("studyId"))).findFirst().orElse(null);
+        if (e == null) throw new IllegalArgumentException("Study " + studyId + " is not in this tenant");
+        if (e.get("bundle") == null) throw new IllegalStateException("Study " + studyId + " was loaded outside the app, so the app can't take it out on its own. "
+                + "Restart once with LOAD_ON_START=always to reload the database from the studies it knows about.");
+        Object bundle = e.get("bundle");
+        List<String> removed = new ArrayList<>();
+        for (var x : reg) if (bundle.equals(x.get("bundle"))) removed.add(String.valueOf(x.get("studyId")));
+        List<Map<String, Object>> before = new ArrayList<>(reg);
+        reg.removeIf(x -> bundle.equals(x.get("bundle")));
+        saveStudies(reg);
+        try {
+            rebuild(false);
+        } catch (Exception ex) {
+            saveStudies(before);   // nothing was wiped if the rebuild refused to start; put the record back
+            throw ex;
+        }
+        synchronized (files) {
+            Map<String, Object> s = settings();
+            Set<String> h = hiddenStudies();
+            h.removeAll(removed);
+            s.put("hiddenStudies", new ArrayList<>(h));
+            saveSettings(s);
+        }
+        App.log("tenant " + id + ": deleted " + removed);
+        return removed;
     }
 
     InputStream startupBundle() throws IOException {

@@ -71,7 +71,25 @@ OPENAI_API_KEY=sk-... APP_PASSWORD=change-me java -jar target/open-ct-chat.jar  
 | `MAX_TOOL_ROUNDS`, `MAX_TOOL_CHARS` | `8`, `60000` | limits per question |
 | `SOURCES_DIR` | (copies in the jar) | a folder of ODM files + `manifest.json` to show in the ODM tab instead |
 | `CT_PYTHON`, `CT_CORE_DIR`, `CT_IMPORTER` | `python3`, `../core`, `importer/import_study.py` | how New study runs the Python importers (see [New study](#new-study)); `OSB_API_URL` / `OSB_TOKEN` for OpenStudyBuilder |
+| `DEMO_BUNDLE` | `true` with the built-in bundle, else `false` | whether the startup bundle's studies are labelled Demo |
 | `ENABLE_TOOL_ENDPOINT` | `false` | `POST /api/tool-test` runs one tool without the model (testing only; respects the caller's blinding) |
+
+## Demo study
+
+A fresh install opens with demo data already loaded, so people can explore before they bring their own: the startup
+bundle in the jar, which holds SYN-NEURO-301 (synthetic: 260 subjects at 8 sites) and CDISC's LZZT pilot design
+(H2Q-MC-LZZT, design only). Both are labelled **Demo** in the study selector, the Studies tab and the chat, and the
+assistant is told they're demo data. In a hosted install every tenant gets its own copy when its database is created.
+
+Once real studies exist, an admin can **Hide** a demo study (its data stays, but it leaves the study selector and the
+assistant's list of studies; **Show** brings it back) or **Delete demo**, which removes both demo studies (they were
+loaded together) and rebuilds the tenant's database from its other studies. The demo stays gone after restarts; a
+restart with `LOAD_ON_START=always` loads it again, keeping the studies added in the app. Hide and delete work the same
+for studies added with New study. A custom `BUNDLE` isn't labelled as demo unless `DEMO_BUNDLE=true`.
+
+An install from an earlier version keeps its database: studies the startup bundle holds are recognised as the demo,
+and any others it holds are recorded as loaded outside the app, which can't be deleted from the app until a restart
+with `LOAD_ON_START=always`.
 
 ## New study
 

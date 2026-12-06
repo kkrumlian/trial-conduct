@@ -433,8 +433,8 @@ async function loadStudies() {
     studies = (await r.json()).studies || [];
   } catch { setTimeout(loadStudies, 3000); return; }
   const sel = document.getElementById("study");
-  sel.innerHTML = `<option value="all">All studies</option>` + studies.map(x =>
-    `<option value="${esc(x.studyId)}" title="${esc(x.title || "")}">${esc(x.studyId)} (${esc(shortStudy(x))})</option>`).join("");
+  sel.innerHTML = `<option value="all">All studies</option>` + studies.filter(x => !x.hidden || x.studyId === study).map(x =>
+    `<option value="${esc(x.studyId)}" title="${esc(x.title || "")}">${esc(x.studyId)} (${x.demo ? "demo, " : ""}${esc(shortStudy(x))})</option>`).join("");
   if (study && !studyInfo(study)) study = "";   // a saved study that is no longer loaded
   sel.value = study || "all";
   persistStudy();
@@ -468,7 +468,7 @@ function suggestions() {
 function empty() {
   const list = suggestions(), x = studyInfo(study);
   const scope = !studies.length ? "" : study
-    ? `<p class="scope">Asking about <b>${esc(study)}</b>${x && x.title ? ` (${esc(x.title)})` : ""}, ${esc(describeStudy(x || {}))}. Name another study in a question to ask about it, or change the study at the top.</p>`
+    ? `<p class="scope">Asking about <b>${esc(study)}</b>${x && x.demo ? ` <span class="tag demo">Demo</span>` : ""}${x && x.title ? ` (${esc(x.title)})` : ""}, ${esc(describeStudy(x || {}))}.${x && x.demo ? " It's synthetic data, there to explore before you add your own studies." : ""} Name another study in a question to ask about it, or change the study at the top.</p>`
     : `<p class="scope">Asking about <b>all studies</b>. Questions that need one study use the one with subject data unless you name another.</p>`;
   thread.innerHTML = `<div class="empty"><h2>Ask the study</h2>
     <p>Questions about the schedule, sites, subjects, visits, consent, collected values, deviations and queries. Each answer shows the lookups behind it.</p>
@@ -703,6 +703,37 @@ function bindListEditor(el, m) {
   el.querySelectorAll("[data-ldel]").forEach(x => x.onclick = () => { m[x.dataset.ldel].splice(+x.dataset.i, 1); drawWizard(); });
   el.querySelectorAll("[data-ladd]").forEach(x => x.onclick = () => { const k = x.dataset.ladd; m[k].push({ oid: (k === "arms" ? "ARM." : "EP.") + (m[k].length + 1), name: "" }); drawWizard(); });
 }
+// ---- admin actions on a study: hide or show it, delete it
+function studyActions(x, acts) {
+  const h = document.createElement("button"); h.className = "btn"; h.type = "button";
+  h.textContent = x.hidden ? "Show" : "Hide";
+  h.title = x.hidden ? "Show it in the study list again" : "Keep its data, but leave it out of the study list and the assistant's list of studies";
+  h.onclick = () => studyChange(x, "hide", { hidden: !x.hidden });
+  acts.append(h);
+  if (!x.canDelete) return;
+  const group = studies.filter(y => y.origin === x.origin && (x.demo ? y.demo : y.importId && y.importId === x.importId)).map(y => y.studyId);
+  const d = document.createElement("button"); d.className = "btn danger"; d.type = "button";
+  d.textContent = x.demo ? "Delete demo" : "Delete";
+  d.onclick = () => {
+    const what = group.length > 1 ? `${group.join(" and ")} (they were loaded together)` : x.studyId;
+    if (!confirm(`Delete ${what}?\n\nAll of its data is removed from this install and the database is rebuilt from the other studies. This can't be undone${x.demo ? " (the demo comes back only with LOAD_ON_START=always)" : " here; you can add the study again with New study"}.`)) return;
+    studyChange(x, "delete");
+  };
+  acts.append(d);
+}
+async function studyChange(x, action, body) {
+  const sl = document.getElementById("slist");
+  if (action === "delete") sl.insertAdjacentHTML("afterbegin", `<p class="busy thinking">Deleting ${esc(x.studyId)} and rebuilding the database</p>`);
+  try {
+    await api("POST", `/api/studies/${encodeURIComponent(x.studyId)}/${action}`, body || {});
+  } catch (e) { alert(e.message); }
+  studies = []; manifest = null;
+  if (action === "delete" && study === x.studyId) study = "";
+  await loadStudies();
+  showStudies(false);
+  poll();
+}
+
 // ---- the report, the gaps screen and loading
 function drawReport(w) {
   const imp = wiz.imp, r = imp.report || {};
