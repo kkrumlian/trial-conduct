@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- **The app can use an ArcadeDB server instead of its embedded database.** `GRAPH_MODE=remote` connects over Bolt
+  with the same `ARCADEDB_URI`, `ARCADEDB_USER`, `ARCADEDB_PASSWORD` and `ARCADEDB_DATABASE` settings as
+  `core/graphdb.py`; `GRAPH_MODE=embedded` (the default) is unchanged. `LOAD_ON_START=auto` fills an empty remote
+  database from the bundle and leaves one with data alone; `LOAD_ON_START=always` wipes a remote database only with
+  `ARCADEDB_ALLOW_WIPE=true`. The 15 tools and the Graph tab return identical results in both modes on the same
+  bundle. New dependency: the Neo4j Java driver 6.4 (Apache 2.0), used only as the Bolt client. See
+  [app/README.md](app/README.md#embedded-or-remote-database).
 - **Removed `agent/`, the Python stdio MCP server.** The Java app's built-in `trial-conduct-mcp` server at `/mcp`
   replaces it. Gone with it: `agent/smoke_test.py` and `agent/remote_mcp_test.py` (the end-to-end test of `/mcp`
   with the official MCP Python client); `app/MCP.md` now points to `curl` and MCP Inspector for checks.

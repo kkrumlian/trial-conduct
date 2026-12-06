@@ -26,7 +26,8 @@ import java.util.*;
 import java.util.concurrent.Executors;
 
 /**
- * Trial Conduct chat: one Java process with an embedded ArcadeDB graph database, the study data loaded on first start, a chat web page,
+ * Trial Conduct chat: one Java process with an embedded ArcadeDB graph database (or a remote ArcadeDB server, GRAPH_MODE=remote),
+ * the study data loaded on first start, a chat web page,
  * and an OpenAI model that answers by calling the read-only tools in {@link Tools}.
  */
 public final class App {
@@ -43,6 +44,13 @@ public final class App {
     static final Path DATA_DIR = Path.of(env("DATA_DIR", "./data"));        // the graph (DATA_DIR/graph), OAuth key, users file
     static final String BUNDLE = env("BUNDLE", "");                 // a .json.gz bundle on disk; default: the one inside the jar
     static final String LOAD_ON_START = env("LOAD_ON_START", "auto").toLowerCase(); // auto | always | never
+    // where the graph lives: embedded (ArcadeDB inside this JVM, in DATA_DIR/graph) or remote (an ArcadeDB server over Bolt)
+    static final String GRAPH_MODE = env("GRAPH_MODE", "embedded").toLowerCase();
+    static final String ARCADEDB_URI = env("ARCADEDB_URI", "bolt://localhost:7687");    // same names as core/graphdb.py
+    static final String ARCADEDB_USER = env("ARCADEDB_USER", "root");
+    static final String ARCADEDB_PASSWORD = env("ARCADEDB_PASSWORD", "");
+    static final String ARCADEDB_DATABASE = env("ARCADEDB_DATABASE", "trialconduct");
+    static final boolean ARCADEDB_ALLOW_WIPE = Boolean.parseBoolean(env("ARCADEDB_ALLOW_WIPE", "false")); // remote: lets LOAD_ON_START=always wipe
     static final String OPENAI_KEY = env("OPENAI_API_KEY", "");
     static final String OPENAI_BASE = env("OPENAI_BASE_URL", "https://api.openai.com/v1").replaceAll("/+$", "");
     static final String MODEL = env("OPENAI_MODEL", "gpt-4.1");
@@ -128,8 +136,8 @@ public final class App {
         log("Trial Conduct chat listening on :" + PORT + " (model " + MODEL + ", as of " + AS_OF + ")");
 
         try {
-            status.put("detail", "starting embedded ArcadeDB");
-            db = new Db(DATA_DIR.resolve("graph").toAbsolutePath().normalize());
+            db = openDb();
+            log("graph: " + db.describe());
             Runtime.getRuntime().addShutdownHook(new Thread(() -> { server.stop(0); db.close(); }));
             ensureData();
             tools = new Tools(db, AS_OF);
@@ -148,6 +156,27 @@ public final class App {
         }
     }
 
+    static Db openDb() {
+        if (!List.of("auto", "always", "never").contains(LOAD_ON_START))
+            throw new IllegalArgumentException("LOAD_ON_START must be auto, always or never, not '" + LOAD_ON_START + "'");
+        switch (GRAPH_MODE) {
+            case "embedded" -> {
+                status.put("detail", "starting embedded ArcadeDB");
+                return new EmbeddedDb(DATA_DIR.resolve("graph").toAbsolutePath().normalize());
+            }
+            case "remote" -> {
+                if (ARCADEDB_PASSWORD.isBlank()) throw new IllegalArgumentException("GRAPH_MODE=remote needs ARCADEDB_PASSWORD");
+                // a remote database may be shared or hosted: never wipe it unless that is asked for twice
+                if (LOAD_ON_START.equals("always") && !ARCADEDB_ALLOW_WIPE)
+                    throw new IllegalArgumentException("LOAD_ON_START=always would wipe the remote database " + ARCADEDB_DATABASE
+                            + " at " + ARCADEDB_URI + "; set ARCADEDB_ALLOW_WIPE=true as well if that is what you want");
+                status.put("detail", "connecting to ArcadeDB at " + ARCADEDB_URI);
+                return new RemoteDb(ARCADEDB_URI, ARCADEDB_USER, ARCADEDB_PASSWORD, ARCADEDB_DATABASE);
+            }
+            default -> throw new IllegalArgumentException("GRAPH_MODE must be embedded or remote, not '" + GRAPH_MODE + "'");
+        }
+    }
+
     static void ensureData() throws Exception {
         long n = db.count("MATCH (s:StudySubject) RETURN count(s) AS n");
         boolean load = LOAD_ON_START.equals("always") || (LOAD_ON_START.equals("auto") && n == 0);
@@ -157,7 +186,7 @@ public final class App {
             status.put("phase", "loading");
             if (n > 0) {
                 status.put("detail", "deleting existing data");
-                log("LOAD_ON_START=always: deleting the existing graph");
+                log("LOAD_ON_START=always: deleting the existing graph (" + db.describe() + ")");
                 long deleted = 0, batch;
                 while ((batch = db.writeCount("MATCH (n) WITH n LIMIT 10000 DETACH DELETE n RETURN count(*) AS c")) > 0) deleted += batch;
                 log("deleted " + deleted + " nodes");

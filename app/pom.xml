@@ -6,12 +6,13 @@
   <artifactId>open-ct-chat</artifactId>
   <version>0.1.0</version>
   <name>Trial Conduct Chat</name>
-  <description>Conversational interface to the Trial Conduct graph: embedded ArcadeDB + OpenAI function calling</description>
+  <description>Conversational interface to the Trial Conduct graph: embedded (or remote) ArcadeDB + OpenAI function calling</description>
 
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <arcadedb.version>26.11.1</arcadedb.version>
+    <neo4j-driver.version>6.4.0</neo4j-driver.version>
     <jackson.version>2.17.2</jackson.version>
   </properties>
 
@@ -21,6 +22,19 @@
       <groupId>com.arcadedb</groupId>
       <artifactId>arcadedb-engine</artifactId>
       <version>${arcadedb.version}</version>
+    </dependency>
+    <!-- Bolt client (Apache 2.0) for GRAPH_MODE=remote: talks to an ArcadeDB server's Bolt plugin, as the Python tools do. -->
+    <dependency>
+      <groupId>org.neo4j.driver</groupId>
+      <artifactId>neo4j-java-driver</artifactId>
+      <version>${neo4j-driver.version}</version>
+    </dependency>
+    <!-- the driver looks for an SLF4J binding; this one keeps its startup warning out of the log (logging is off anyway) -->
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-nop</artifactId>
+      <version>2.0.20</version>
+      <scope>runtime</scope>
     </dependency>
     <dependency>
       <groupId>com.fasterxml.jackson.core</groupId>
