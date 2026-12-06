@@ -4,7 +4,8 @@ A chat interface to the clinical trials graph that uses the OpenAI API, and a re
 and other MCP clients. One Java process holds everything:
 
 - **Embedded ArcadeDB 26.11** (Apache 2.0) runs inside the app (no separate database) and answers openCypher with
-  its native Cypher engine. The database lives in `DATA_DIR/graph`.
+  its native Cypher engine. The database lives in `DATA_DIR/graph`. Set `GRAPH_MODE=remote` to use an ArcadeDB
+  server instead (see [Embedded or remote database](#embedded-or-remote-database)).
 - **Study data loads on first start** from a bundle inside the jar (`src/main/resources/bundle/ct-graph.json.gz`).
   An empty database is filled automatically (about 5 s); later starts skip the load.
 - **15 read-only tools** (`Tools.java`), ported from the earlier Python MCP server with the same Cypher and checked to
@@ -57,11 +58,42 @@ OPENAI_API_KEY=sk-... APP_PASSWORD=change-me java -jar target/open-ct-chat.jar  
 | `MCP_*`, `PUBLIC_URL`, `CT_STUDY` | | the MCP endpoint, its sign-in and default study: see [MCP.md](MCP.md#settings) |
 | `CT_AS_OF` | `2026-11-27` | "today" for overdue visits and query age (the synthetic data's date) |
 | `DATA_DIR` | `./data` (`/data` in Docker) | the embedded database (`graph/`), the OAuth signing key and, if you put it there, the users file |
+| `GRAPH_MODE` | `embedded` | `embedded`: ArcadeDB inside the app, in `DATA_DIR/graph`; `remote`: an ArcadeDB server over Bolt (below) |
+| `ARCADEDB_URI` | `bolt://localhost:7687` | remote mode: the server's Bolt address (host and port) |
+| `ARCADEDB_USER` / `ARCADEDB_PASSWORD` | `root` / (none) | remote mode: the server login; the password is required |
+| `ARCADEDB_DATABASE` | `trialconduct` | remote mode: the database on that server |
 | `LOAD_ON_START` | `auto` | `auto` loads into an empty database, `always` wipes and reloads, `never` skips |
+| `ARCADEDB_ALLOW_WIPE` | `false` | remote mode: must be `true` as well before `LOAD_ON_START=always` may wipe the remote database |
 | `BUNDLE` | (bundle in the jar) | path to a different `.json.gz` bundle |
 | `MAX_TOOL_ROUNDS`, `MAX_TOOL_CHARS` | `8`, `60000` | limits per question |
 | `SOURCES_DIR` | (copies in the jar) | a folder of ODM files + `manifest.json` to show in the ODM tab instead |
 | `ENABLE_TOOL_ENDPOINT` | `false` | `POST /api/tool-test` runs one tool without the model (testing only; respects the caller's blinding) |
+
+## Embedded or remote database
+
+By default (`GRAPH_MODE=embedded`) ArcadeDB runs inside the app and keeps the graph in `DATA_DIR/graph`: one process,
+nothing else to run. That's the self-hosted setup and it behaves as it always has.
+
+With `GRAPH_MODE=remote` the app connects to an ArcadeDB server over Bolt instead, with the same `ARCADEDB_*`
+settings the Python tools in `core/` use (`core/graphdb.py`), so both can share one server. Each app instance uses one
+database (`ARCADEDB_DATABASE`); a hosted setup can give each tenant its own database. The server needs the Bolt
+plugin, as in the main README's `docker run` for `arcadedb-ct`. To point the app at that container:
+```bash
+GRAPH_MODE=remote ARCADEDB_PASSWORD=ctdemo2026 java -jar target/open-ct-chat.jar
+# the log says: graph: ArcadeDB server at bolt://localhost:7687, database trialconduct
+```
+From inside Docker use the server's name or `host.docker.internal` in `ARCADEDB_URI`, not `localhost`.
+
+Loading the bundle works the same way in both modes, with one safeguard for remote databases, which may be shared:
+- `LOAD_ON_START=auto` (the default) fills the database from the bundle only if it has no subjects, so a new, empty
+  tenant database gets the study data and a database that already has data (for example one the Python loaders
+  filled) is left alone.
+- `LOAD_ON_START=never` never loads.
+- `LOAD_ON_START=always` deletes everything in the database and reloads it. In remote mode the app refuses to start
+  with this setting unless `ARCADEDB_ALLOW_WIPE=true` is also set.
+
+Tool queries run in a transaction that is always rolled back in both modes. If the server can't be reached or the
+login is wrong, the app stays up and `/api/health` shows `"phase": "error"` with the reason.
 
 ## Updating the data
 
@@ -75,17 +107,20 @@ docker compose down -v && docker compose up -d --build   # -v drops the old data
 The business rules are read from `../core/cypher/checks.cypher` (the core submodule) at build time, so a rebuild picks up rule changes.
 
 To browse the graph while developing, load the same data into an ArcadeDB server (see the main README) and use its
-Studio at http://localhost:2480; the app's embedded database has no network port.
+Studio at http://localhost:2480; the app's embedded database has no network port. Or run the app with
+`GRAPH_MODE=remote` against that server, and Studio shows exactly what the app sees.
 
 ## Licence note
 
 The embedded database is ArcadeDB (Apache 2.0). Everything the jar ships in `lib/` is under a permissive licence:
-Apache 2.0 (ArcadeDB, Lucene, Jackson and most others), the Universal Permissive License (the GraalVM libraries
+Apache 2.0 (ArcadeDB, Lucene, Jackson, the Neo4j Java driver used as the Bolt client for remote mode, Netty, Reactor
+and most others), the Universal Permissive License (the GraalVM libraries
 ArcadeDB uses for scripting), BSD (ANTLR), MIT (SLF4J), EPL 2.0 or EDL 1.0 (JTS) and the Unicode licence (ICU4J).
 None is copyleft, so the app can be distributed as a closed-source product; keep the libraries' notices with it.
 
 ## Files
 
-`src/main/java/org/openct/chat/`: `App.java` (config, HTTP, chat loop, OpenAI), `Db.java` (embedded ArcadeDB),
+`src/main/java/org/openct/chat/`: `App.java` (config, HTTP, chat loop, OpenAI), `Db.java` (the database interface), `EmbeddedDb.java`
+(embedded ArcadeDB), `RemoteDb.java` (an ArcadeDB server over Bolt),
 `BundleLoader.java`, `Tools.java`, `Access.java` (users, blinded/unblinded), `Mcp.java` (the `/mcp` endpoint),
 `OAuth.java` (sign-in for MCP connectors). `src/main/resources/static/`: the chat page and its two libraries (marked, DOMPurify).
