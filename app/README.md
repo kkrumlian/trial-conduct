@@ -70,7 +70,37 @@ OPENAI_API_KEY=sk-... APP_PASSWORD=change-me java -jar target/open-ct-chat.jar  
 | `BUNDLE` | (bundle in the jar) | path to a different `.json.gz` bundle |
 | `MAX_TOOL_ROUNDS`, `MAX_TOOL_CHARS` | `8`, `60000` | limits per question |
 | `SOURCES_DIR` | (copies in the jar) | a folder of ODM files + `manifest.json` to show in the ODM tab instead |
+| `CT_PYTHON`, `CT_CORE_DIR`, `CT_IMPORTER` | `python3`, `../core`, `importer/import_study.py` | how New study runs the Python importers (see [New study](#new-study)); `OSB_API_URL` / `OSB_TOKEN` for OpenStudyBuilder |
 | `ENABLE_TOOL_ENDPOINT` | `false` | `POST /api/tool-test` runs one tool without the model (testing only; respects the caller's blinding) |
+
+## New study
+
+An admin adds a study from the **Studies** tab (or **New study** at the top), from the best source they have:
+
+| Source | What it gives | After loading |
+|---|---|---|
+| USDM file (USDM 4 or 3.x JSON) | the full design: arms, epochs, visits with windows, day 0 | nothing to add |
+| OpenStudyBuilder study id | the same, fetched as USDM from `OSB_API_URL` (with `OSB_TOKEN` if set) | nothing to add |
+| ODM files from the EDC (1.3 or 2.0) | visits, forms, items, code lists, sites; 2.0 also arms, epochs and windows; clinical data files can come with the metadata | pick day 0 and add what's missing |
+| Typed in | arms, epochs, visits, windows, day 0 | forms come with the first ODM data |
+
+The importers stay in Python: the app runs `importer/import_study.py` (which uses the core's importers unchanged) as a
+subprocess. It writes a bundle and a report; the app shows the report (what came in, record counts, the importers'
+notes) and the **gaps screen**: the day-0 visit, a window per visit, arms, epochs and which epoch each visit is in.
+"Apply and check again" runs the importer again with those filled in. **Load the study** adds the bundle to the
+tenant's database next to its other studies; nothing else is wiped. A study ID that is already in the tenant is refused.
+For a study added this way, **Design gaps** in the Studies tab reopens the gaps screen; reloading it rebuilds the
+tenant's database from its studies' bundles, so nothing of the old design is left.
+
+Everything about an import stays in `DATA_DIR/tenants/<tenant>/imports/<id>/`: the files as received, what was typed
+in (and a USDM copy of it), the gaps filled in, each bundle and report. ODM files of loaded studies appear in the ODM
+files tab. Settings: `CT_PYTHON` (a Python 3 with `rdflib` and `pyyaml`; default `python3`), `CT_CORE_DIR` (default
+`../core` next to the app), `CT_IMPORTER` (default `importer/import_study.py`), `IMPORT_MAX_MB` (200 per file),
+`IMPORT_TIMEOUT_SECONDS` (600). The Docker image includes Python, the core and the importer.
+
+Not built yet: uploading data into an existing study (it reuses these steps), matching visits between a USDM design
+and ODM data that use different ids, and the field mapping screen. Sites and investigators are keyed by their own
+id across studies in the model (`SITE|<id>`), so two studies that use the same site id share that site.
 
 ## Tenants
 

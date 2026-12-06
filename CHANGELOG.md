@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- **New study.** Admins add a study from the new Studies tab: from a USDM file, an OpenStudyBuilder study id, ODM
+  files from the EDC, or typed in by hand. The app runs the core's Python importers as a subprocess
+  (`app/importer/import_study.py`), shows a report, and offers a gaps screen to pick the day-0 visit and add visit
+  windows, arms and epochs (ODM 1.3 has none of these; ODM 2.0 has all but day 0). Loading adds the study next to the
+  tenant's others without wiping them; changing a loaded study's design rebuilds the tenant's database from its
+  studies' bundles. Uploaded ODM files show in the ODM files tab. The Docker image now includes Python 3 with rdflib
+  and pyyaml, the core and the importer. See [app/README.md](app/README.md#new-study).
 - **Tenants.** Every study, user, upload and setting now belongs to a tenant, and each tenant has its own graph
   database (`DATA_DIR/tenants/<id>/graph` embedded, or `ARCADEDB_DATABASE_<id>` on a server, created when missing).
   Self-hosted installs run one tenant, `default`, whose database stays in `DATA_DIR/graph`, so nothing changes for them;

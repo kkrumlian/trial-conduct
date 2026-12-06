@@ -181,15 +181,54 @@ a.graphlink{font-size:13px;color:var(--accent);text-decoration:none} a.graphlink
 .stats{grid-template-columns:repeat(6,minmax(0,1fr))}
 @media (max-width:900px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:480px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Studies and New study */
+.studies{flex:1;overflow-y:auto}
+.studies .inner{max-width:980px;margin:0 auto;padding:20px max(16px,env(safe-area-inset-left)) 48px;display:grid;gap:18px}
+.studies h2{margin:0;font-size:22px;font-weight:650}
+.studies h3{margin:0;font-size:16px;font-weight:650}
+.studies .sub{margin:0;color:var(--muted);font-size:14px;max-width:72ch}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:12px 14px}
+.srow .t{font-weight:650;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.srow .d{font-size:13px;color:var(--muted);grid-column:1}
+.srow .acts{grid-row:1/span 2;grid-column:2;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.tag{font-size:11px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;padding:1px 7px;border-radius:4px;background:var(--code);color:var(--muted)}
+.tag.demo{background:#ffe08a;color:#15232b}
+.btn{all:unset;cursor:pointer;font-size:13.5px;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);white-space:nowrap}
+.btn:hover{border-color:var(--accent)} .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.btn.danger{color:var(--err)} .btn[disabled]{opacity:.45;cursor:default}
+.wiz[hidden]{display:none}
+.wiz{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:16px;display:grid;gap:14px}
+.srcs{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.src{all:unset;cursor:pointer;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--bg);display:grid;gap:4px}
+.src b{font-size:14.5px} .src span{font-size:13px;color:var(--muted)} .src em{font-style:normal;font-size:11px;color:var(--accent);font-weight:650;text-transform:uppercase;letter-spacing:.05em}
+.src[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.src:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wiz label{font-size:13px;color:var(--muted);display:grid;gap:4px}
+.wiz input[type=text],.wiz input[type=number],.wiz select{font:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-width:0}
+.wiz input[type=number]{width:5.5em}
+.wiz table{border-collapse:collapse;width:100%;font-size:13.5px}
+.wiz th,.wiz td{text-align:left;padding:5px 6px;border-top:1px solid var(--line);vertical-align:middle}
+.wiz th{font-size:12px;color:var(--muted);font-weight:600;border-top:0}
+.wiz .tw{overflow-x:auto}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.kv div{background:var(--panel);padding:8px 10px} .kv .n{font-size:18px;font-weight:650} .kv .k{font-size:12px;color:var(--muted)}
+.gap{border-left:3px solid var(--warn);background:var(--bg);padding:6px 10px;border-radius:0 6px 6px 0;font-size:13.5px}
+.okbox{border-left:3px solid var(--ok);background:var(--bg);padding:6px 10px;border-radius:0 6px 6px 0;font-size:13.5px}
+.notes{font-size:12.5px;color:var(--muted);max-height:160px;overflow:auto;margin:0;padding-left:18px}
+.busy{color:var(--muted);font-size:14px}
 </style>
 </head>
 <body>
 <header>
   <h1>Trial Conduct Chat</h1>
-  <nav class="tabs" aria-label="Views"><a href="#chat" id="tab-chat">Chat</a><a href="#graph" id="tab-graph">Graph</a><a href="#odm" id="tab-odm">ODM files</a><a href="#about" id="tab-about">About</a></nav>
+  <nav class="tabs" aria-label="Views"><a href="#chat" id="tab-chat">Chat</a><a href="#graph" id="tab-graph">Graph</a><a href="#odm" id="tab-odm">ODM files</a><a href="#studies" id="tab-studies">Studies</a><a href="#about" id="tab-about">About</a></nav>
   <label class="studysel" for="study">Study <select id="study" title="Scopes the chat, the Graph and the ODM files"><option value="all">All studies</option></select></label>
   <span class="meta" id="meta">clinical trials graph</span>
   <span class="pill" id="pill">starting</span>
+  <button class="ghost" id="newstudy" type="button" hidden>New study</button>
   <button class="ghost" id="newchat" type="button">New chat</button>
   <button class="ghost" id="signout" type="button" hidden>Sign out</button>
 </header>
@@ -219,6 +258,14 @@ a.graphlink{font-size:13px;color:var(--accent);text-decoration:none} a.graphlink
       <div id="cy" role="img" aria-label="Graph of the subject's records"></div>
     </div>
   </div>
+</section>
+<section class="view" id="view-studies" hidden>
+ <div class="studies"><div class="inner">
+  <div class="row" style="justify-content:space-between"><div><h2>Studies</h2><p class="sub" id="stenant"></p></div>
+    <button class="btn primary" id="snew" type="button" hidden>New study</button></div>
+  <div id="wiz" class="wiz" hidden></div>
+  <div id="slist" style="display:grid;gap:8px"></div>
+ </div></div>
 </section>
 <section class="view" id="view-about" hidden>
  <div class="about"><div class="inner">
@@ -332,7 +379,11 @@ window.fetch = async (...a) => {
   if (r.status === 401 && !String(a[0]).includes("/api/login")) { location.href = "/login"; }
   return r;
 };
+let me = {};
 fetch("/api/me").then(r => r.ok ? r.json() : null).then(m => {
+  me = m || {};
+  if (me.admin) { document.getElementById("newstudy").hidden = false; document.getElementById("snew").hidden = false; }
+  if (!document.getElementById("view-studies").hidden) showStudies(false);
   if (m && m.signInRequired) { const b = document.getElementById("signout"); b.hidden = false; b.title = "Signed in as " + m.user + (m.access ? " (" + m.access + " access)" : ""); }
 }).catch(() => {});
 document.getElementById("signout").onclick = async () => { await fetch("/api/logout", { method: "POST" }); location.href = "/login"; };
@@ -519,15 +570,238 @@ async function poll() {
 }
 render(); poll(); input.focus();
 
+// ------------------------------------------------------------------ Studies and New study
+document.getElementById("newstudy").onclick = () => { location.hash = "#studies/new"; };
+document.getElementById("snew").onclick = () => { if (location.hash === "#studies/new") newStudy(); else location.hash = "#studies/new"; };
+const SOURCES = [
+  { id: "usdm", title: "USDM file", text: "A CDISC USDM 4 (or 3.x) study definition. Gives the whole design: arms, epochs, visits, windows and day 0.", tag: "Best" },
+  { id: "osb", title: "OpenStudyBuilder", text: "Fetch the study by its id from your OpenStudyBuilder, as USDM.", tag: "Also complete" },
+  { id: "odm", title: "ODM file from the EDC", text: "The study part (metadata) of a CDISC ODM 1.3 or 2.0 export; clinical data files can come with it. You then pick day 0 and fill other gaps.", tag: "Common" },
+  { id: "manual", title: "Type it in", text: "No file: enter the arms, epochs and visits with their windows. Forms come later with the first ODM data.", tag: "" }
+];
+let wiz = null;   // {source, imp (the import from the server), busy}
+async function showStudies(openWizard) {
+  const sl = document.getElementById("slist");
+  document.getElementById("stenant").textContent = me.tenantName && me.tenant !== "default" ? `Studies in ${me.tenantName}.` : "Every study in this install, where it came from, and what you can do with it.";
+  let list = [];
+  try { const r = await fetch("/api/studies"); if (r.ok) list = (await r.json()).studies || []; } catch {}
+  sl.innerHTML = list.length ? "" : `<p class="sub">No studies yet.${me.admin ? " Use New study to add one." : ""}</p>`;
+  for (const x of list) {
+    const d = document.createElement("div"); d.className = "srow";
+    const origin = x.origin === "import" ? "added in the app" : x.origin === "startup" ? "loaded at install" : "loaded outside the app";
+    d.innerHTML = `<div class="t">${esc(x.studyId)} ${x.demo ? '<span class="tag demo">Demo</span>' : ""}${x.hidden ? '<span class="tag">Hidden</span>' : ""}${x.source ? `<span class="tag">${esc(x.source)}</span>` : ""}</div>
+      <div class="d">${esc(x.title || "")}</div>
+      <div class="d">${esc(describeStudy(x))} · ${x.protocolVersions} protocol version${x.protocolVersions === 1 ? "" : "s"} · ${esc(origin)}${x.addedAt ? " " + esc(String(x.addedAt).slice(0, 10)) : ""}</div>
+      <div class="acts"></div>`;
+    const acts = d.querySelector(".acts");
+    const open = document.createElement("button"); open.className = "btn"; open.type = "button"; open.textContent = "Ask about it";
+    open.onclick = () => { study = x.studyId; document.getElementById("study").value = study; persistStudy(); studyChanged(true); location.hash = "#chat"; };
+    acts.append(open);
+    if (me.admin && x.importId) {
+      const g = document.createElement("button"); g.className = "btn"; g.type = "button"; g.textContent = "Design gaps";
+      g.title = "Pick day 0 and add windows, arms and epochs, then reload the study";
+      g.onclick = () => openImport(x.importId);
+      acts.append(g);
+    }
+    if (me.admin && typeof studyActions === "function") studyActions(x, acts);
+    sl.append(d);
+  }
+  if (openWizard && me.admin && !wiz) newStudy();
+}
+function newStudy() {
+  wiz = { source: null, imp: null, busy: false };
+  drawWizard();
+  document.getElementById("wiz").scrollIntoView({ block: "nearest" });
+}
+function closeWizard() { wiz = null; document.getElementById("wiz").hidden = true; if (location.hash === "#studies/new") location.hash = "#studies"; }
+async function openImport(id) {
+  const r = await fetch("/api/imports/" + id); const j = await r.json();
+  if (!r.ok) { alert(j.error || r.status); return; }
+  wiz = { source: j.source === "file" ? ((j.report?.inputs || [])[0]?.format === "usdm" ? "usdm" : "odm") : j.source, imp: j, busy: false };
+  drawWizard(); document.getElementById("wiz").scrollIntoView({ block: "nearest" });
+}
+async function api(method, url, body, raw) {
+  const r = await fetch(url, { method, headers: raw ? {} : { "Content-Type": "application/json" }, body: raw ? body : body === undefined ? undefined : JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+function drawWizard() {
+  const w = document.getElementById("wiz"); w.hidden = false;
+  if (!wiz) { w.hidden = true; return; }
+  if (wiz.busy) { w.innerHTML = `<h3>New study</h3><p class="busy thinking">${esc(wiz.busy)}</p>`; return; }
+  if (wiz.imp && wiz.imp.report) return drawReport(w);
+  w.innerHTML = `<div class="row" style="justify-content:space-between"><h3>New study: where does the design come from?</h3><button class="btn" id="wclose" type="button">Cancel</button></div>
+    <div class="srcs">${SOURCES.map(s => `<button class="src" type="button" data-s="${s.id}" aria-pressed="${wiz.source === s.id}"><em>${esc(s.tag)}</em><b>${esc(s.title)}</b><span>${esc(s.text)}</span></button>`).join("")}</div>
+    <div id="winput"></div><div id="werr"></div>`;
+  w.querySelector("#wclose").onclick = closeWizard;
+  w.querySelectorAll(".src").forEach(b => b.onclick = () => { wiz.source = b.dataset.s; drawWizard(); });
+  const inp = w.querySelector("#winput");
+  if (wiz.source === "usdm" || wiz.source === "odm") {
+    inp.innerHTML = `<div class="row"><label>${wiz.source === "usdm" ? "USDM JSON file" : "ODM XML files (the metadata file, and clinical data files if you have them)"}
+      <input type="file" id="wfile" ${wiz.source === "odm" ? 'accept=".xml" multiple' : 'accept=".json"'}></label>
+      <button class="btn primary" id="wgo" type="button">Check the file${wiz.source === "odm" ? "s" : ""}</button></div>`;
+    inp.querySelector("#wgo").onclick = () => startImport({ source: "file" }, inp.querySelector("#wfile").files);
+  } else if (wiz.source === "osb") {
+    inp.innerHTML = `<div class="row"><label>OpenStudyBuilder study id <input type="text" id="wosb" placeholder="Study_000017"></label>
+      <button class="btn primary" id="wgo" type="button">Fetch and check</button></div>
+      <p class="sub">The server fetches it from OSB_API_URL (with OSB_TOKEN if set). If your OpenStudyBuilder isn't reachable from here, export the study as USDM and use USDM file.</p>`;
+    inp.querySelector("#wgo").onclick = () => startImport({ source: "osb", osbId: inp.querySelector("#wosb").value.trim() });
+  } else if (wiz.source === "manual") {
+    drawManual(inp);
+  }
+}
+function err(msg) { const e = document.getElementById("werr"); if (e) e.innerHTML = msg ? `<div class="error">${esc(msg)}</div>` : ""; else alert(msg); }
+async function startImport(body, files) {
+  if (body.source === "file" && (!files || !files.length)) return err("Choose a file first.");
+  const prev = wiz.source;
+  try {
+    wiz.busy = "Uploading"; drawWizard();
+    let imp = await api("POST", "/api/imports", body);
+    for (const f of files || []) { wiz.busy = `Uploading ${f.name}`; drawWizard(); imp = await api("PUT", `/api/imports/${imp.id}/files?name=${encodeURIComponent(f.name)}`, f, true); }
+    wiz.busy = "Running the importer and checking what came in"; drawWizard();
+    imp = await api("POST", `/api/imports/${imp.id}/run`, {});
+    wiz.busy = false; wiz.imp = imp; drawWizard();
+  } catch (e) { wiz.busy = false; wiz.source = prev; drawWizard(); err(e.message); }
+}
+// ---- typed in by hand
+function drawManual(el) {
+  const m = wiz.manual || (wiz.manual = { studyId: "", title: "", arms: [{ oid: "ARM.A", name: "" }], epochs: [{ oid: "EP.SCR", name: "Screening" }, { oid: "EP.TRT", name: "Treatment" }],
+    visits: [{ oid: "V.SCR", name: "Screening", epoch: "EP.SCR", day: -14, before: 7, after: 0 }, { oid: "V.BL", name: "Baseline", epoch: "EP.TRT", day: 0, before: 0, after: 0 }], anchor: "V.BL" });
+  el.innerHTML = `<div class="row"><label>Study ID <input type="text" data-f="studyId" value="${esc(m.studyId)}" placeholder="ABC-123"></label>
+    <label style="flex:1">Title <input type="text" data-f="title" value="${esc(m.title)}" style="width:100%"></label></div>
+    ${listEditor("Arms", "arms", m.arms)}${listEditor("Epochs", "epochs", m.epochs)}
+    <h3>Visits</h3><p class="sub">Day is days from the day-0 visit; before and after give the window.</p>
+    <div class="tw"><table><thead><tr><th>Day 0</th><th>ID</th><th>Name</th><th>Epoch</th><th>Day</th><th>Before</th><th>After</th><th></th></tr></thead><tbody>
+    ${m.visits.map((v, i) => `<tr><td><input type="radio" name="manc" data-i="${i}" ${m.anchor === v.oid ? "checked" : ""} aria-label="Day 0 visit"></td>
+      <td><input type="text" data-v="${i}" data-k="oid" value="${esc(v.oid)}" size="8"></td><td><input type="text" data-v="${i}" data-k="name" value="${esc(v.name)}"></td>
+      <td><select data-v="${i}" data-k="epoch"><option value=""></option>${m.epochs.map(e => `<option ${e.oid === v.epoch ? "selected" : ""}>${esc(e.oid)}</option>`).join("")}</select></td>
+      <td><input type="number" data-v="${i}" data-k="day" value="${v.day ?? ""}"></td><td><input type="number" min="0" data-v="${i}" data-k="before" value="${v.before ?? ""}"></td>
+      <td><input type="number" min="0" data-v="${i}" data-k="after" value="${v.after ?? ""}"></td><td><button class="btn" type="button" data-del="${i}">Remove</button></td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="row"><button class="btn" id="maddv" type="button">Add visit</button><span style="flex:1"></span><button class="btn primary" id="wgo" type="button">Check</button></div>`;
+  el.querySelectorAll("[data-f]").forEach(x => x.oninput = () => m[x.dataset.f] = x.value.trim());
+  el.querySelectorAll("[data-v]").forEach(x => x.oninput = x.onchange = () => { const v = m.visits[+x.dataset.v]; const k = x.dataset.k; v[k] = x.type === "number" ? (x.value === "" ? null : +x.value) : x.value.trim(); if (k === "oid" && el.querySelector(`input[name=manc][data-i="${x.dataset.v}"]`).checked) m.anchor = v.oid; });
+  el.querySelectorAll("input[name=manc]").forEach(x => x.onchange = () => { m.anchor = m.visits[+x.dataset.i].oid; });
+  el.querySelectorAll("[data-del]").forEach(x => x.onclick = () => { m.visits.splice(+x.dataset.del, 1); drawWizard(); });
+  el.querySelector("#maddv").onclick = () => { const n = m.visits.length; m.visits.push({ oid: "V." + n, name: "", epoch: "", day: null, before: 0, after: 0 }); drawWizard(); };
+  bindListEditor(el, m);
+  el.querySelector("#wgo").onclick = () => {
+    if (!m.studyId) return err("Enter a study ID.");
+    if (!m.visits.length) return err("Add at least one visit.");
+    startImport({ source: "manual", manual: { ...m, visits: m.visits.map(v => ({ ...v, day: v.oid === m.anchor ? 0 : v.day })) } });
+  };
+}
+function listEditor(title, key, rows) {
+  return `<div><h3>${title}</h3><div class="row" style="margin-top:6px">${rows.map((r, i) => `<span class="row" style="gap:4px"><input type="text" size="8" data-l="${key}" data-i="${i}" data-k="oid" value="${esc(r.oid)}" aria-label="${title} ID">
+    <input type="text" data-l="${key}" data-i="${i}" data-k="name" value="${esc(r.name)}" placeholder="Name" aria-label="${title} name"><button class="btn" type="button" data-ldel="${key}" data-i="${i}" aria-label="Remove">×</button></span>`).join("")}
+    <button class="btn" type="button" data-ladd="${key}">Add</button></div></div>`;
+}
+function bindListEditor(el, m) {
+  el.querySelectorAll("[data-l]").forEach(x => x.oninput = () => { m[x.dataset.l][+x.dataset.i][x.dataset.k] = x.value.trim(); });
+  el.querySelectorAll("[data-l][data-k=oid]").forEach(x => x.onchange = () => drawWizard());
+  el.querySelectorAll("[data-ldel]").forEach(x => x.onclick = () => { m[x.dataset.ldel].splice(+x.dataset.i, 1); drawWizard(); });
+  el.querySelectorAll("[data-ladd]").forEach(x => x.onclick = () => { const k = x.dataset.ladd; m[k].push({ oid: (k === "arms" ? "ARM." : "EP.") + (m[k].length + 1), name: "" }); drawWizard(); });
+}
+// ---- the report, the gaps screen and loading
+function drawReport(w) {
+  const imp = wiz.imp, r = imp.report || {};
+  if (!r.ok) {
+    w.innerHTML = `<div class="row" style="justify-content:space-between"><h3>The import didn't work</h3><button class="btn" id="wclose" type="button">Close</button></div>
+      <div class="error">${esc(r.error || "Unknown error")}</div>
+      ${(r.notes || []).length ? `<ul class="notes">${r.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+      <div class="row"><button class="btn" id="wback" type="button">Try another file</button></div>`;
+    w.querySelector("#wclose").onclick = closeWizard;
+    w.querySelector("#wback").onclick = () => { wiz.imp = null; drawWizard(); };
+    return;
+  }
+  const s = (r.studies || [])[0] || {}, c = r.counts || {};
+  wiz.patch = wiz.patch || JSON.parse(JSON.stringify(imp.patch || { studyId: s.studyId, anchor: s.anchor, windows: {}, arms: [], epochs: [], visitEpochs: {} }));
+  const P = wiz.patch;
+  const conflicts = imp.conflicts || [];
+  w.innerHTML = `<div class="row" style="justify-content:space-between"><h3>${imp.loaded ? "Design gaps for" : "Ready to load"} ${esc(s.studyId || "")}</h3><button class="btn" id="wclose" type="button">Close</button></div>
+    <p class="sub">${s.title ? esc(s.title) + ". " : ""}From ${esc((r.inputs || []).map(i => i.name + " (" + i.format + ")").join(", "))}.</p>
+    <div class="kv"><div><div class="n">${(s.protocolVersions || []).length}</div><div class="k">protocol versions</div></div><div><div class="n">${(s.visits || []).length}</div><div class="k">visits</div></div>
+      <div><div class="n">${s.forms || 0}</div><div class="k">forms</div></div><div><div class="n">${(s.arms || []).length}</div><div class="k">arms</div></div><div><div class="n">${(s.epochs || []).length}</div><div class="k">epochs</div></div>
+      <div><div class="n">${s.subjects || 0}</div><div class="k">subjects</div></div><div><div class="n">${(c.nodes || 0).toLocaleString()}</div><div class="k">records</div></div></div>
+    ${(r.studies || []).length > 1 ? `<div class="gap">This import holds ${r.studies.length} studies: ${esc(r.studies.map(x => x.studyId).join(", "))}. All are loaded; the gaps below are for the first.</div>` : ""}
+    ${conflicts.length ? `<div class="error">Already in this install: ${esc(conflicts.join(", "))}. Delete that study first, or use another study ID.</div>` : ""}
+    ${(s.gaps || []).length ? (s.gaps || []).map(g => `<div class="gap">${esc(g.text)}</div>`).join("") : `<div class="okbox">Nothing missing for the rules: day 0, windows, arms and epochs are all there.</div>`}
+    <details ${(s.gaps || []).length ? "open" : ""}><summary><b>Fill the gaps</b> (day 0, windows, arms, epochs)</summary><div id="wgaps" style="display:grid;gap:12px;margin-top:10px"></div></details>
+    ${(r.notes || []).length ? `<details><summary>Importer notes (${r.notes.length})</summary><ul class="notes">${r.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></details>` : ""}
+    <div id="werr"></div>
+    <div class="row"><span style="flex:1"></span>${imp.loaded ? "" : `<button class="btn" id="wback" type="button">Start again</button>`}
+      <button class="btn primary" id="wload" type="button" ${conflicts.length ? "disabled" : ""}>${imp.loaded ? "Reload the study with these changes" : "Load the study"}</button></div>`;
+  w.querySelector("#wclose").onclick = closeWizard;
+  const back = w.querySelector("#wback"); if (back) back.onclick = () => { wiz.imp = null; wiz.patch = null; drawWizard(); };
+  drawGaps(w.querySelector("#wgaps"), s, P);
+  w.querySelector("#wload").onclick = loadImport;
+}
+function drawGaps(el, s, P) {
+  const arms = [...(s.arms || []).filter(a => !(P.arms || []).some(x => x.oid === a.oid)), ...(P.arms || [])];
+  const epochs = [...(s.epochs || []).filter(a => !(P.epochs || []).some(x => x.oid === a.oid)), ...(P.epochs || [])];
+  const anchor = P.anchor || s.anchor || "";
+  el.innerHTML = `<label>Day-0 visit (study day 0, which visit windows count from)
+      <select id="ganchor"><option value="">Not chosen</option>${(s.visits || []).map(v => `<option value="${esc(v.oid)}" ${v.oid === anchor ? "selected" : ""}>${esc(v.oid)} · ${esc(v.name)}</option>`).join("")}</select></label>
+    <div class="tw"><table><thead><tr><th>Visit</th><th>Name</th><th>Epoch</th><th>Day</th><th>Before</th><th>After</th></tr></thead><tbody>
+    ${(s.visits || []).map(v => { const w = (P.windows || {})[v.oid] || v.window || {}; const ep = (P.visitEpochs || {})[v.oid] || v.epoch || "";
+      return `<tr><td><code>${esc(v.oid)}</code></td><td>${esc(v.name)}</td>
+      <td><select data-ep="${esc(v.oid)}"><option value=""></option>${epochs.map(e => `<option value="${esc(e.oid)}" ${e.oid === ep ? "selected" : ""}>${esc(e.oid)}${e.name ? " · " + esc(e.name) : ""}</option>`).join("")}</select></td>
+      ${v.oid === anchor ? `<td colspan="3" class="sub">day 0</td>` : `<td><input type="number" data-w="${esc(v.oid)}" data-k="day" value="${w.day ?? ""}" aria-label="Day"></td>
+      <td><input type="number" min="0" data-w="${esc(v.oid)}" data-k="before" value="${w.before ?? ""}" aria-label="Days before"></td>
+      <td><input type="number" min="0" data-w="${esc(v.oid)}" data-k="after" value="${w.after ?? ""}" aria-label="Days after"></td>`}</tr>`; }).join("")}
+    </tbody></table></div>
+    <p class="sub">Existing arms: ${esc((s.arms || []).map(a => a.oid).join(", ") || "none")}. Existing epochs: ${esc((s.epochs || []).map(a => a.oid).join(", ") || "none")}. Add more:</p>
+    ${listEditor("Arms", "arms", P.arms)}${listEditor("Epochs", "epochs", P.epochs)}
+    <div class="row"><button class="btn" id="gapply" type="button">Apply and check again</button></div>`;
+  el.querySelector("#ganchor").onchange = e => { P.anchor = e.target.value || null; drawGaps(el, s, P); };
+  el.querySelectorAll("[data-ep]").forEach(x => x.onchange = () => { (P.visitEpochs = P.visitEpochs || {})[x.dataset.ep] = x.value; });
+  el.querySelectorAll("[data-w]").forEach(x => x.oninput = () => {
+    const w = (P.windows = P.windows || {})[x.dataset.w] = (P.windows[x.dataset.w] || { ...((s.visits || []).find(v => v.oid === x.dataset.w)?.window || {}) });
+    w[x.dataset.k] = x.value === "" ? null : +x.value;
+  });
+  el.querySelectorAll("[data-l]").forEach(x => x.oninput = () => { P[x.dataset.l][+x.dataset.i][x.dataset.k] = x.value.trim(); });
+  el.querySelectorAll("[data-ldel]").forEach(x => x.onclick = () => { P[x.dataset.ldel].splice(+x.dataset.i, 1); drawGaps(el, s, P); });
+  el.querySelectorAll("[data-ladd]").forEach(x => x.onclick = () => { const k = x.dataset.ladd; (P[k] = P[k] || []).push({ oid: (k === "arms" ? "ARM." : "EP.") + (P[k].length + 1), name: "" }); drawGaps(el, s, P); });
+  el.querySelector("#gapply").onclick = applyGaps;
+}
+async function applyGaps() {
+  const P = wiz.patch, id = wiz.imp.id;
+  if (P.windows && Object.values(P.windows).some(w => w && w.day != null) && !P.anchor) return err("Choose the day-0 visit first: windows count from it.");
+  try {
+    wiz.busy = "Checking again with the gaps filled in"; drawWizard();
+    const loaded = wiz.imp.loaded;
+    wiz.imp = await api("POST", `/api/imports/${id}/run`, { patch: P });
+    wiz.imp.loaded = wiz.imp.loaded || loaded;
+    wiz.patch = null; wiz.busy = false; drawWizard();
+  } catch (e) { wiz.busy = false; drawWizard(); err(e.message); }
+}
+async function loadImport() {
+  const id = wiz.imp.id, was = wiz.imp.loaded;
+  try {
+    wiz.busy = was ? "Reloading the tenant's studies with the new design" : "Loading the study"; drawWizard();
+    const res = await api("POST", `/api/imports/${id}/load`);
+    const sid = (res.loaded || [])[0];
+    wiz = null; document.getElementById("wiz").hidden = true;
+    manifest = null; studies = [];
+    await loadStudies();
+    if (sid) { study = sid; document.getElementById("study").value = sid; persistStudy(); studyChanged(true); }
+    location.hash = "#studies";
+    showStudies(false);
+    poll();
+  } catch (e) { wiz.busy = false; drawWizard(); err(e.message); }
+}
+
 // ------------------------------------------------------------------ views (hash routing)
 function route() {
   const h = location.hash;
-  const v = h === "#odm" ? "odm" : h === "#about" ? "about" : h.startsWith("#graph") ? "graph" : "chat";
-  for (const x of ["chat", "graph", "odm", "about"]) {
+  const v = h === "#odm" ? "odm" : h === "#about" ? "about" : h.startsWith("#studies") ? "studies" : h.startsWith("#graph") ? "graph" : "chat";
+  for (const x of ["chat", "graph", "odm", "studies", "about"]) {
     document.getElementById("view-" + x).hidden = v !== x;
     document.getElementById("tab-" + x).setAttribute("aria-current", v === x ? "page" : "false");
   }
   if (v === "odm") loadManifest();
+  if (v === "studies") showStudies(h === "#studies/new");
   if (v === "graph") {
     const s = decodeURIComponent(h.split("/")[1] || "");
     if (s) { document.getElementById("gsubj").value = s; loadGraph(s); }
