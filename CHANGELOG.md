@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- **Studies as projects.** A left sidebar replaces the header: New chat, the studies (Demo ones labelled) with
+  + New study for admins, and under the selected study its saved chats. Chats are kept on the server per user, study
+  and tenant (`/api/chats`), with the lookups behind each answer, and can be renamed and deleted; a chat made with
+  unblinded access stays hidden from a user who is blinded now. Each study has Chat, Graph, Files and Settings tabs.
+  Chats kept only in the browser before this aren't carried over.
 - **App header.** The app is called Trial Conduct, with its logo in the header and on the sign-in page; the as-of date
   and model name are gone from the header. The ODM files tab is gone too: each study's files now open from its
   **Files** button on the Studies tab (`/#studies/<study>/files`; old `#odm` links go there).

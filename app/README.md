@@ -11,20 +11,28 @@ and other MCP clients. One Java process holds everything:
 - **15 read-only tools** (`Tools.java`), ported from the earlier Python MCP server with the same Cypher and checked to
   return identical output on the same data. Tool queries run in transactions that are always rolled back.
 - **OpenAI function calling** (Chat Completions): the model picks tools, the app runs them and streams each step to the page.
+- **Studies as projects.** A sidebar on the left lists the studies (and "All studies"); each study holds its own chats,
+  like projects in ChatGPT or Claude. Chats are saved on the server per user, per study and per tenant
+  (`DATA_DIR/chats/<user>/` in the default tenant, `DATA_DIR/tenants/<tenant>/chats/<user>/` in others), with the
+  lookups behind each answer, and can be renamed or deleted. A chat made with unblinded access is never shown to the
+  same user once they're blinded. **New chat** and **+ New study** sit at the top of the sidebar; your account
+  menu (Manage studies for admins, About, Sign out) at the bottom, and a status dot next to the logo. On a phone the sidebar opens from the ☰ button.
 - **Chat page** with the lookups behind every answer, protected by a login when `APP_PASSWORD` is set.
 - **Graph tab**: one subject's records as a graph (rings = hops from the subject) and each rule finding replayed
   hop by hop along the relationships that prove it. Answers in the chat that look at a subject link straight to it
   (`/#graph/S08-1003`). Drawn with Cytoscape.js (MIT).
-- **Study files**: on the Studies tab, each study's **Files** button opens the files it was loaded from (the CDISC ODM
-  files, built in or uploaded), exactly as received, with a summary of each, an indented and coloured XML view, search
-  within a file or across the study's files, and download (`/#studies/SYN-NEURO-301/files`).
+- **Inside a study**: tabs for **Chat**, **Graph**, **Files** and **Settings**. Files are the files the study was
+  loaded from (the CDISC ODM files, built in or uploaded), exactly as received, with a summary of each, an indented
+  and coloured XML view, search within a file or across the study's files, and download
+  (`/?study=SYN-NEURO-301#files`). Settings shows where the study came from and, for admins, Design gaps, Hide and
+  Delete.
 - **Remote MCP server** at `/mcp` (Streamable HTTP) with OAuth sign-in or bearer tokens, so people can add Trial
   Conduct as a custom connector in Claude or ChatGPT. See **[MCP.md](MCP.md)** for setup and how to connect.
 - **Blinded and unblinded users.** Blinded users don't get the dosing, drug accountability and Cypher tools, and arm
   assignment is hidden everywhere else (chat, MCP and the Graph tab). See [MCP.md](MCP.md#blinded-and-unblinded-access).
-- **Study selector** at the top: every study in the graph, or "All studies". It scopes the chat (tools that take a
-  `study` get the selected one unless the question names another study), the Graph tab's subjects and the
-  study files page. The choice is kept in the URL (`/?study=H2Q-MC-LZZT`, `?study=all`) and in the browser.
+- **The selected study** scopes the chat (tools that take a `study` get it unless the question names another study),
+  the Graph tab's subjects and the Files tab. It is kept in the URL (`/?study=H2Q-MC-LZZT`, `?study=all`) and in the
+  browser; a saved chat opens at `#chat/<id>`.
 
 ## Deploy on a remote machine (Docker)
 
@@ -79,10 +87,10 @@ OPENAI_API_KEY=sk-... APP_PASSWORD=change-me java -jar target/open-ct-chat.jar  
 
 A fresh install opens with demo data already loaded, so people can explore before they bring their own: the startup
 bundle in the jar, which holds SYN-NEURO-301 (synthetic: 260 subjects at 8 sites) and CDISC's LZZT pilot design
-(H2Q-MC-LZZT, design only). Both are labelled **Demo** in the study selector, the Studies tab and the chat, and the
+(H2Q-MC-LZZT, design only). Both are labelled **Demo** in the sidebar, the Studies page and the chat, and the
 assistant is told they're demo data. In a hosted install every tenant gets its own copy when its database is created.
 
-Once real studies exist, an admin can **Hide** a demo study (its data stays, but it leaves the study selector and the
+Once real studies exist, an admin can **Hide** a demo study (its data stays, but it leaves the sidebar and the
 assistant's list of studies; **Show** brings it back) or **Delete demo**, which removes both demo studies (they were
 loaded together) and rebuilds the tenant's database from its other studies. The demo stays gone after restarts; a
 restart with `LOAD_ON_START=always` loads it again, keeping the studies added in the app. Hide and delete work the same

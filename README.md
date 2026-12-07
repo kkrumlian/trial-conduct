@@ -55,9 +55,9 @@ git add core && git commit -m "Update core to <short sha>"
   every rule finds exactly what was planted. CDISC's own LZZT pilot protocol is loaded from USDM as a second study.
 - **A web app** (`app/`, Java with ArcadeDB embedded, one Docker container):
   - a chat page that answers questions using 15 read-only tools (through the OpenAI API, optional);
-  - a **study selector** for every loaded study or all of them;
+  - a **sidebar of studies**, each with its own saved chats, like projects in ChatGPT or Claude;
   - a **Graph tab** that shows one subject's records and replays each rule finding along the records that prove it;
-  - each study's **files** (on the Studies tab), exactly as received;
+  - each study's **files**, exactly as received, and its settings;
   - a **remote MCP server**, `trial-conduct-mcp`, at `/mcp` (Streamable HTTP), so people can add Trial Conduct as a
     connector in Claude, ChatGPT or Claude Code, with OAuth sign-in (or bearer tokens) and **blinded and unblinded users**.
 - **A validation suite** (`core/validation/`): reasoner consistency, quality budgets, a failing and a passing test for every
