@@ -1,0 +1,13 @@
+{
+  "name": "trial-conduct-a2ui-vendor",
+  "private": true,
+  "description": "Builds static/vendor/a2ui/a2ui.min.js from the A2UI Lit renderer. Not part of the app build.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@a2ui/lit": "0.17.0",
+    "@a2ui/web_core": "0.17.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

@@ -57,6 +57,49 @@ details.tool pre{margin:0;border-top:1px solid var(--line);padding:8px 10px;max-
 .thinking::after{content:"";display:inline-block;width:1.2em;text-align:left;animation:dots 1.2s steps(4,end) infinite}
 @keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
 @media (prefers-reduced-motion:reduce){.thinking::after{animation:none;content:"..."}}
+/* A2UI panels (answers drawn as UI): the basic catalog's look follows the app's colours */
+.ui{display:grid;gap:10px;min-width:0}
+.a2ui-panel{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:12px 14px;min-width:0;
+  --a2ui-color-primary:var(--accent);--a2ui-color-on-primary:var(--accent-ink);--a2ui-color-primary-hover:var(--accent);--a2ui-color-surface:var(--panel);
+  --a2ui-color-border:var(--line);--a2ui-color-on-secondary:var(--ink);--a2ui-color-secondary-hover:var(--user);--a2ui-color-on-surface:var(--ink);
+  --a2ui-font-family:var(--sans);--a2ui-color-text:var(--ink)}
+.a2ui-panel a2ui-surface,.a2ui-panel a2ui-basic-column{display:block;min-width:0}
+.a2ui-panel #heading,.a2ui-panel a2ui-basic-text:first-child{font-size:15px;margin:0 0 6px;display:block}
+.a2ui-panel a2ui-basic-row{display:flex;flex-wrap:wrap;gap:8px}
+.a2ui-panel .a2ui-button{font:inherit;font-size:13px;margin:6px 6px 0 0;border-radius:8px}
+.a2ui-panel .tc-loading{color:var(--muted);font-size:13px}
+.tc-metric{min-width:120px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg)}
+.tc-metric-v{font-size:22px;font-weight:650;font-variant-numeric:tabular-nums;line-height:1.2}
+.tc-metric-l{font-size:13px;font-weight:600} .tc-metric-d{font-size:12px;color:var(--muted)}
+.tc-metric.warn .tc-metric-v{color:var(--warn)} .tc-metric.err .tc-metric-v{color:var(--err)} .tc-metric.ok .tc-metric-v{color:var(--ok)}
+.tc-table{display:grid;gap:6px;margin-top:8px;min-width:0}
+.tc-table-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px}
+.tc-table-bar input{font:inherit;font-size:13px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:4px 8px;min-width:200px}
+.tc-scroll{overflow-x:auto;max-height:460px;overflow-y:auto;border:1px solid var(--line);border-radius:8px}
+.tc-table table{border-collapse:collapse;font-size:13px;width:100%}
+.tc-table th{position:sticky;top:0;background:var(--code);text-align:left;border-bottom:1px solid var(--line);padding:0;white-space:nowrap}
+.tc-table th button{all:unset;cursor:pointer;display:block;padding:5px 8px;font-weight:600}
+.tc-table th button:focus-visible,.tc-table tr:focus-visible,.tc-more:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.tc-table td{padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top;white-space:nowrap}
+.tc-table td.t-number,.tc-table td.t-flag{text-align:right;font-variant-numeric:tabular-nums}
+.tc-table tr.tc-click{cursor:pointer} .tc-table tr.tc-click:hover{background:var(--accent-soft)}
+.tc-long{display:inline-block;max-width:340px;white-space:normal;min-width:200px}
+.tc-key,.tc-subj{font-family:var(--mono);font-size:12px} .tc-subj{color:var(--accent);font-weight:600}
+.tc-code{font-size:12.5px} .tc-dim{color:var(--muted)}
+.tc-chip{display:inline-block;font-size:11.5px;padding:0 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap;margin-right:3px}
+.tc-chip.err{color:var(--err);border-color:var(--err);background:var(--err-soft)} .tc-chip.warn{color:var(--warn);border-color:var(--warn)} .tc-chip.ok{color:var(--ok);border-color:var(--ok)}
+.tc-more{all:unset;cursor:pointer;font-size:13px;color:var(--accent);justify-self:start;padding:2px 4px}
+.tc-tl-head{display:flex;flex-wrap:wrap;gap:6px 22px;margin:6px 0 10px;font-size:13px}
+.tc-tl-head div{display:grid} .tc-tl-head dt{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.05em} .tc-tl-head dd{margin:0;font-weight:600}
+.tc-tl-list{list-style:none;margin:0;padding:0 0 0 4px;display:grid;max-height:520px;overflow-y:auto}
+.tc-tl-list li{display:grid;grid-template-columns:110px 1fr;gap:12px;padding:6px 0 6px 14px;border-left:2px solid var(--line);position:relative;font-size:13.5px}
+.tc-tl-list li::before{content:"";position:absolute;left:-6px;top:11px;width:10px;height:10px;border-radius:50%;background:var(--accent);border:2px solid var(--panel)}
+.tc-tl-list li.consent::before{background:var(--muted)} .tc-tl-list li.ae::before{background:var(--warn)} .tc-tl-list li.serious::before,.tc-tl-list li.dev::before,.tc-tl-list li.out::before{background:var(--err)}
+.tc-tl-list li.query::before{background:var(--warn);border-radius:2px}
+.tc-tl-list li.next::before{background:var(--panel);border:2px dashed var(--accent)} .tc-tl-list li.next{border-left-style:dashed}
+.tc-tl-list li.overdue::before{border-color:var(--err)}
+.tc-tl-date{font-family:var(--mono);font-size:12px;display:grid} .tc-tl-date span{color:var(--muted)}
+.tc-tl-body{min-width:0}
 .error{background:var(--err-soft);color:var(--err);border-radius:8px;padding:8px 12px;font-size:14px}
 footer{border-top:1px solid var(--line);background:var(--panel);padding:12px max(16px,env(safe-area-inset-left)) calc(12px + env(safe-area-inset-bottom))}
 form{max-width:880px;margin:0 auto;display:flex;gap:8px;align-items:flex-end}
@@ -451,6 +494,8 @@ a.graphlink{font-size:13px;color:var(--accent);text-decoration:none} a.graphlink
 <script src="/vendor/marked/marked.umd.js"></script>
 <script src="/vendor/dompurify/purify.min.js"></script>
 <script src="/vendor/cytoscape/cytoscape.min.js"></script>
+<script src="/vendor/a2ui/a2ui.min.js"></script>
+<script src="/a2ui-catalog.js"></script>
 <script>
 // any API call that comes back 401 means the session expired: go to the sign-in page
 const _fetch = window.fetch.bind(window);
@@ -495,7 +540,7 @@ const SUGGESTIONS = [
 ];
 const $ = s => document.querySelector(s);
 const thread = $("#thread"), input = $("#input"), sendBtn = $("#send");
-let history = [], busy = false, ready = false;
+let history = [], busy = false, ready = false, panelDisposers = [];
 // chats are saved on the server, per user and study: chatId is the open one (null = a new chat, saved after its first answer)
 let chatId = null, chats = [];
 const save = () => {};
@@ -565,6 +610,7 @@ function suggestions() {
   return study ? SUGGESTIONS : ["Which studies are loaded, and what does each one contain?", ...SUGGESTIONS];
 }
 function empty() {
+  clearPanels();
   const list = suggestions(), x = studyInfo(study);
   const scope = !studies.length ? "" : study
     ? `<p class="scope">Asking about <b>${esc(study)}</b>${x && x.demo ? ` <span class="tag demo">Demo</span>` : ""}${x && x.title ? ` (${esc(x.title)})` : ""}, ${esc(describeStudy(x || {}))}.${x && x.demo ? " It's synthetic data, there to explore before you add your own studies." : ""} Name another study in a question to ask about it, or pick another study on the left.</p>`
@@ -581,21 +627,43 @@ function addUser(text) {
 }
 function addAssistant() {
   const d = document.createElement("div"); d.className = "msg assistant";
-  d.innerHTML = `<div class="tools"></div><div class="bubble"><span class="thinking">Working</span></div>`;
+  d.innerHTML = `<div class="tools"></div><div class="bubble"><span class="thinking">Working</span></div><div class="ui"></div>`;
   thread.append(d); return d;
 }
 function render() {
   if (!history.length) return empty();
-  thread.innerHTML = "";
-  for (const m of history) {
+  clearPanels(); thread.innerHTML = "";
+  history.forEach((m, i) => {
     if (m.role === "user") addUser(m.content);
     else {
       const d = addAssistant(), box = d.querySelector(".tools"), subjects = new Set();
       for (const t of m.tools || []) { toolRow(box, t); toolDone(t); if (t.args && t.args.subject) subjects.add(String(t.args.subject)); }
       d.querySelector(".bubble").innerHTML = md(m.content) + graphLinks(subjects);
+      for (const p of m.ui || []) drawPanel(d, p, i);
     }
-  }
+  });
   scroll();
+}
+// ---- A2UI panels: drawn by the server's show_view tool, replayed from saved chats; their buttons go to /api/ui/action
+function clearPanels() { panelDisposers.forEach(f => f()); panelDisposers = []; }
+function drawPanel(d, panel, idx) {
+  if (!window.TCUI) return;
+  panelDisposers.push(TCUI.render(d.querySelector(".ui"), panel, a => panelAction(d, a, idx)));
+}
+async function panelAction(d, a, idx) {
+  if (a.name === "open_graph") { if (a.context.subject) location.hash = "#graph/" + encodeURIComponent(a.context.subject); return; }
+  const box = d.querySelector(".ui"), wait = document.createElement("div");
+  wait.className = "tc-loading thinking"; wait.textContent = "Loading"; box.append(wait); wait.scrollIntoView({ block: "nearest" });
+  try {
+    const r = await fetch("/api/ui/action", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: a.name, context: a.context, chatId, after: idx }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    wait.remove();
+    const m = history[idx]; if (m) (m.ui = m.ui || []).push(j.panel);
+    drawPanel(d, j.panel, idx);
+    box.lastElementChild?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  } catch (e) { wait.className = "error"; wait.textContent = e.message; }
 }
 const graphLinks = subjects => [...subjects].map(s => `<p><a class="graphlink" href="#graph/${encodeURIComponent(s)}">View ${esc(s)} in the graph →</a></p>`).join("");
 const scroll = () => { const m = $("#main"); m.scrollTop = m.scrollHeight; };
@@ -621,9 +689,9 @@ async function ask(text) {
   addUser(text); input.value = ""; resize();
   const d = addAssistant(), tools = d.querySelector(".tools"), bubble = d.querySelector(".bubble");
   busy = true; sendBtn.disabled = true; scroll();
-  let answered = false; const subjects = new Set();
+  let answered = false; const subjects = new Set(), panels = [], idx = history.length;
   try {
-    const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: history, study: study || "all", chatId }) });
+    const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: history.map(m => ({ role: m.role, content: m.content })), study: study || "all", chatId }) });
     if (!res.ok || !res.body) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
     const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
     for (;;) {
@@ -635,6 +703,7 @@ async function ask(text) {
         const ev = (chunk.match(/^event: (.*)$/m) || [])[1], data = JSON.parse((chunk.match(/^data: (.*)$/m) || [, "{}"])[1]);
         if (ev === "tool_call") { toolRow(tools, data); if (data.args && data.args.subject) subjects.add(String(data.args.subject)); }
         else if (ev === "tool_result") toolDone(data);
+        else if (ev === "a2ui") { panels.push(data); drawPanel(d, data, idx); }
         else if (ev === "chat") {
           if (!chatId) { chatId = data.id; window.history.replaceState(null, "", location.pathname + location.search + "#chat/" + encodeURIComponent(data.id)); chatTab(); }
           loadChats();
@@ -642,7 +711,7 @@ async function ask(text) {
         else if (ev === "answer") {
           answered = true; bubble.innerHTML = md(data.content);
           bubble.insertAdjacentHTML("beforeend", graphLinks(subjects));
-          history.push({ role: "assistant", content: data.content }); save();
+          history.push({ role: "assistant", content: data.content, ui: panels }); save();
         }
         else if (ev === "error") { bubble.innerHTML = `<div class="error">${esc(data.message)}</div>`; }
         scroll();
@@ -676,7 +745,7 @@ async function openChat(id) {
   const r = await fetch("/api/chats/" + encodeURIComponent(id));
   if (!r.ok) { newChat(false); location.replace("#chat"); alertBox("That chat isn't there any more."); return; }
   const c = await r.json();
-  chatId = c.id; history = (c.messages || []).map(m => ({ role: m.role, content: m.content, tools: m.tools }));
+  chatId = c.id; history = (c.messages || []).map(m => ({ role: m.role, content: m.content, tools: m.tools, ui: m.ui }));
   const sid = c.study === "all" ? "" : c.study;
   if (sid !== study) { study = sid; persistStudy(); studyChanged(false); }
   render(); chatTab(); renderSide();

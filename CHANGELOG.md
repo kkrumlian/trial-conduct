@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- **Answers as panels (A2UI pilot).** Chat answers about deviations, visits due, adverse events, sites, a study's
+  overview or one subject's history now come with an interactive panel under the text: metric cards, a sortable,
+  filterable table, or the subject's timeline (visits with window checks, AEs, deviations, queries, visits due).
+  Clicking a row or button opens the subject, a site's deviations or its visits due as another panel. Panels are
+  [A2UI](https://a2ui.org) v1.0 messages built on the server from the same read-only tools, run as the signed-in user,
+  so blinded users never get arm or dosing data in them. They are saved with the chat and redrawn when it's opened.
+  `A2UI_ENABLED=false` turns them off. See [app/README.md](app/README.md#answers-as-panels-a2ui).
 - **Studies as projects.** A left sidebar replaces the header: New chat, the studies (Demo ones labelled) with
   + New study for admins, and under the selected study its saved chats. Chats are kept on the server per user, study
   and tenant (`/api/chats`), with the lookups behind each answer, and can be renamed and deleted; a chat made with

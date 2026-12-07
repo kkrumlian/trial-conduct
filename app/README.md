@@ -78,10 +78,32 @@ OPENAI_API_KEY=sk-... APP_PASSWORD=change-me java -jar target/open-ct-chat.jar  
 | `ARCADEDB_ALLOW_WIPE` | `false` | remote mode: must be `true` as well before `LOAD_ON_START=always` may wipe the remote database |
 | `BUNDLE` | (bundle in the jar) | path to a different `.json.gz` bundle |
 | `MAX_TOOL_ROUNDS`, `MAX_TOOL_CHARS` | `8`, `60000` | limits per question |
+| `A2UI_ENABLED` | `true` | chat answers can include interactive panels (see [Answers as panels](#answers-as-panels-a2ui)) |
 | `SOURCES_DIR` | (copies in the jar) | a folder of ODM files + `manifest.json` to show as the studies' files instead |
 | `CT_PYTHON`, `CT_CORE_DIR`, `CT_IMPORTER` | `python3`, `../core`, `importer/import_study.py` | how New study runs the Python importers (see [New study](#new-study)); `OSB_API_URL` / `OSB_TOKEN` for OpenStudyBuilder |
 | `DEMO_BUNDLE` | `true` with the built-in bundle, else `false` | whether the startup bundle's studies are labelled Demo |
 | `ENABLE_TOOL_ENDPOINT` | `false` | `POST /api/tool-test` runs one tool without the model (testing only; respects the caller's blinding) |
+
+## Answers as panels (A2UI)
+
+Besides Markdown, a chat answer can carry interactive panels: metric cards, sortable and filterable tables, and a
+subject's timeline, with buttons and clickable rows that drill in (a subject, a site's deviations, a site's visits due).
+They use [A2UI](https://a2ui.org) v1.0, an open standard (Apache 2.0) where the server sends a declarative description
+of the UI and the page draws it with its own registered components.
+
+- The model gets one more tool in the chat, `show_view`, with a view name (`subject_timeline`, `deviations`,
+  `site_scorecard`, `visits_due`, `adverse_events`, `study_overview`) and the usual arguments. It never writes UI or
+  data: `Views.java` runs the matching read-only tool as the signed-in user, through the same blinding as every other
+  call (and strips arm and dosing fields again for blinded users), and builds the A2UI messages from that result.
+  The model gets the same data back, so it doesn't call the tool twice. `/mcp` is unchanged.
+- The page receives each panel as an `a2ui` server-sent event and renders it with the vendored A2UI Lit renderer and
+  the Trial Conduct catalog in `static/a2ui-catalog.js` (MetricCard, DataTable, SubjectTimeline) next to the A2UI basic
+  catalog (Column, Row, Text, Button). Anything else is rejected by the renderer's schema validation.
+- A button or row sends its action to `POST /api/ui/action`, which accepts only a fixed list of actions and runs the
+  view as the signed-in user. Panels are saved with the answer in the chat, including ones opened from a button, and
+  drawn again when the chat is opened.
+- Turn it off with `A2UI_ENABLED=false`. The renderer bundle `static/vendor/a2ui/a2ui.min.js` is built from
+  `vendor-src/a2ui` (`./build.sh`, needs Node) and committed like the other vendored libraries; the app has no JS build.
 
 ## Demo study
 
@@ -205,10 +227,13 @@ Apache 2.0 (ArcadeDB, Lucene, Jackson, the Neo4j Java driver used as the Bolt cl
 and most others), the Universal Permissive License (the GraalVM libraries
 ArcadeDB uses for scripting), BSD (ANTLR), MIT (SLF4J), EPL 2.0 or EDL 1.0 (JTS) and the Unicode licence (ICU4J).
 None is copyleft, so the app can be distributed as a closed-source product; keep the libraries' notices with it.
+The page's A2UI renderer bundle is Apache 2.0 (A2UI, signal-polyfill), BSD-3-Clause (Lit) and MIT (Zod); its notices
+are kept at the end of `a2ui.min.js`.
 
 ## Files
 
 `src/main/java/org/openct/chat/`: `App.java` (config, HTTP, chat loop, OpenAI), `Db.java` (the database interface), `EmbeddedDb.java`
 (embedded ArcadeDB), `RemoteDb.java` (an ArcadeDB server over Bolt),
 `BundleLoader.java`, `Tools.java`, `Access.java` (users, blinded/unblinded), `Mcp.java` (the `/mcp` endpoint),
-`OAuth.java` (sign-in for MCP connectors). `src/main/resources/static/`: the chat page and its two libraries (marked, DOMPurify).
+`OAuth.java` (sign-in for MCP connectors), `Views.java` (A2UI panels). `src/main/resources/static/`: the chat page,
+`a2ui-catalog.js`, and the vendored libraries (marked, DOMPurify, Cytoscape.js, the A2UI renderer).
