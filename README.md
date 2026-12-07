@@ -57,7 +57,7 @@ git add core && git commit -m "Update core to <short sha>"
   - a chat page that answers questions using 15 read-only tools (through the OpenAI API, optional);
   - a **study selector** for every loaded study or all of them;
   - a **Graph tab** that shows one subject's records and replays each rule finding along the records that prove it;
-  - an **ODM files tab** with the source files exactly as received;
+  - each study's **files** (on the Studies tab), exactly as received;
   - a **remote MCP server**, `trial-conduct-mcp`, at `/mcp` (Streamable HTTP), so people can add Trial Conduct as a
     connector in Claude, ChatGPT or Claude Code, with OAuth sign-in (or bearer tokens) and **blinded and unblinded users**.
 - **A validation suite** (`core/validation/`): reasoner consistency, quality budgets, a failing and a passing test for every
@@ -76,7 +76,7 @@ python3 validate.py --as-of 2026-11-27       # example study against the shapes 
 python3 validation/run_all.py                # reasoner, budgets, rule tests, competency questions
 ```
 
-### 2. Run the web app (chat, Graph, ODM files, MCP)
+### 2. Run the web app (chat, Graph, studies and their files, MCP)
 
 The synthetic and LZZT studies are bundled in the app and load on first start.
 
