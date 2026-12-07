@@ -314,6 +314,7 @@ public final class App {
     static List<Map<String, Object>> studyList(Tenant t) {
         Map<String, Map<String, Object>> reg = new HashMap<>();
         for (var e : t.studies()) reg.put(String.valueOf(e.get("studyId")), e);
+        Set<String> hidden = t.hiddenStudies();
         List<Map<String, Object>> out = new ArrayList<>();
         for (var r : graphStudies(t)) {
             Map<String, Object> m = new LinkedHashMap<>(r);
@@ -321,6 +322,9 @@ public final class App {
             m.put("origin", e == null ? "existing" : e.get("origin"));
             m.put("importId", e == null ? null : e.get("uploadId"));
             m.put("addedAt", e == null ? null : e.get("addedAt"));
+            m.put("demo", e != null && Tenant.STARTUP_BUNDLE.equals(e.get("bundle")) && Tenant.startupIsDemo());
+            m.put("hidden", hidden.contains(String.valueOf(r.get("studyId"))));
+            m.put("canDelete", e != null && e.get("bundle") != null && t.mayWipe());
             out.add(m);
         }
         return out;
@@ -345,10 +349,48 @@ public final class App {
         if (p == null) return;
         Tenant t = Tenant.of(p);
         if (!t.ready()) { json(ex, 503, Map.of("error", "not ready")); return; }
+        String[] parts = ex.getRequestURI().getPath().replaceAll("/+$", "").split("/");   // "", api, studies, {id}, {action}
+        if (parts.length > 3) { studyAction(ex, p, t, java.net.URLDecoder.decode(parts[3], StandardCharsets.UTF_8), parts.length > 4 ? parts[4] : ""); return; }
         var list = studyList(t);
-        String dflt = list.isEmpty() ? "" : String.valueOf(list.get(0).get("studyId"));
+        String dflt = "";
+        for (var s : list) if (dflt.isEmpty() && !Boolean.TRUE.equals(s.get("hidden"))) dflt = String.valueOf(s.get("studyId"));
         for (var s : list) if (s.get("studyId").equals(Mcp.DEFAULT_STUDY)) dflt = Mcp.DEFAULT_STUDY;  // CT_STUDY, when it names a study in the graph
         json(ex, 200, Map.of("studies", list, "default", dflt, "admin", p.admin(), "tenant", t.id));
+    }
+
+    /** POST /api/studies/{id}/hide {hidden: true|false} and POST /api/studies/{id}/delete, for admins. */
+    static void studyAction(HttpExchange ex, Access.Principal p, Tenant t, String studyId, String action) throws IOException {
+        if (!"POST".equals(ex.getRequestMethod())) { json(ex, 405, Map.of("error", "Use POST")); return; }
+        if (!p.admin()) { json(ex, 403, Map.of("error", "Only an admin can change the studies.")); return; }
+        if (t.studies().stream().noneMatch(e -> studyId.equals(e.get("studyId")))) { json(ex, 404, Map.of("error", "No study " + studyId + " in this tenant")); return; }
+        try {
+            switch (action) {
+                case "hide" -> {
+                    byte[] body = ex.getRequestBody().readAllBytes();
+                    boolean hide = body.length == 0 || M.readTree(body).path("hidden").asBoolean(true);
+                    t.setHidden(studyId, hide);
+                    log((hide ? "hid " : "showed ") + studyId + " in tenant " + t.id + " (" + p.user() + ")");
+                }
+                case "delete" -> {
+                    if (!t.loadLock.tryLock()) { json(ex, 409, Map.of("error", "A load is running in this tenant; try again shortly.")); return; }
+                    try {
+                        List<String> gone = t.deleteStudy(studyId);
+                        log("deleted " + gone + " from tenant " + t.id + " (" + p.user() + ")");
+                    } finally {
+                        t.loadLock.unlock();
+                    }
+                }
+                default -> { json(ex, 404, Map.of("error", "Unknown action " + action)); return; }
+            }
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            json(ex, 409, Map.of("error", String.valueOf(e.getMessage())));
+            return;
+        } catch (Exception e) {
+            log("study " + action + " failed: " + e);
+            json(ex, 500, Map.of("error", String.valueOf(e.getMessage())));
+            return;
+        }
+        json(ex, 200, Map.of("ok", true, "studies", studyList(t), "subjects", t.status.get("subjects")));
     }
 
     /** The study ID the page selected, if it names a study in the graph; null means all studies. */
@@ -408,7 +450,8 @@ public final class App {
         Tenant t = Tenant.of(p);
         String path = ex.getRequestURI().getPath();
         ArrayNode files = M.createArrayNode();
-        try (InputStream in = source("manifest.json")) {   // the startup bundle's ODM files
+        boolean startup = t.studies().stream().anyMatch(e -> Tenant.STARTUP_BUNDLE.equals(e.get("bundle")));
+        if (startup) try (InputStream in = source("manifest.json")) {   // the startup bundle's ODM files, while its studies are here
             if (in != null) files.addAll((ArrayNode) M.readTree(in).path("files"));
         }
         for (var f : Imports.sourceFiles(t)) files.add(M.valueToTree(f));   // and those of the studies added in the app
@@ -434,8 +477,9 @@ public final class App {
         StringBuilder studies = new StringBuilder();
         boolean designOnly = false;
         for (var s : studyList(t)) {
+            if (Boolean.TRUE.equals(s.get("hidden")) && !s.get("studyId").equals(study)) continue;   // hidden: not offered to the assistant
             if (s.get("studyId").equals(study) && ((Number) s.get("subjects")).longValue() == 0) designOnly = true;
-            studies.append("\n  - ").append(s.get("studyId")).append(": ").append(s.get("title")).append(" (")
+            studies.append("\n  - ").append(s.get("studyId")).append(": ").append(s.get("title")).append(Boolean.TRUE.equals(s.get("demo")) ? " [demo study, synthetic data]" : "").append(" (")
                     .append(((Number) s.get("subjects")).longValue() == 0 ? "design only, no subject data" : s.get("subjects") + " subjects at " + s.get("sites") + " sites")
                     .append(s.get("source") != null ? ", from " + s.get("source") : "").append(")");
         }

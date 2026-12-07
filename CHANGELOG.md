@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- **Demo study.** A fresh install (and, hosted, each new tenant) opens with the built-in bundle's studies loaded and
+  labelled Demo: SYN-NEURO-301 (synthetic) and the LZZT pilot design. Admins can hide any study (kept, but left out of
+  the selector and the assistant's study list) or delete it, which rebuilds the tenant's database from the other
+  studies' bundles; deleting the demo removes both demo studies and it stays gone until `LOAD_ON_START=always`. The
+  demo's ODM files leave the ODM files tab with it. See [app/README.md](app/README.md#demo-study).
 - **New study.** Admins add a study from the new Studies tab: from a USDM file, an OpenStudyBuilder study id, ODM
   files from the EDC, or typed in by hand. The app runs the core's Python importers as a subprocess
   (`app/importer/import_study.py`), shows a report, and offers a gaps screen to pick the day-0 visit and add visit
