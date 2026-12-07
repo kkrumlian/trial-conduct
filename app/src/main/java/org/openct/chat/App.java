@@ -105,6 +105,7 @@ public final class App {
             } catch (Exception e) { json(ex, 500, Map.of("error", String.valueOf(e.getMessage()))); }
         });
         server.createContext("/api/studies", App::studies);
+        server.createContext("/api/imports", Imports::handle);
         server.createContext("/api/subjects", ex -> {
             Access.Principal p = principal(ex);
             if (p == null) return;
@@ -309,7 +310,23 @@ public final class App {
         return m;
     }
 
+    /** The tenant's studies, with where each came from (studies.json). */
     static List<Map<String, Object>> studyList(Tenant t) {
+        Map<String, Map<String, Object>> reg = new HashMap<>();
+        for (var e : t.studies()) reg.put(String.valueOf(e.get("studyId")), e);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (var r : graphStudies(t)) {
+            Map<String, Object> m = new LinkedHashMap<>(r);
+            Map<String, Object> e = reg.get(String.valueOf(r.get("studyId")));
+            m.put("origin", e == null ? "existing" : e.get("origin"));
+            m.put("importId", e == null ? null : e.get("uploadId"));
+            m.put("addedAt", e == null ? null : e.get("addedAt"));
+            out.add(m);
+        }
+        return out;
+    }
+
+    static List<Map<String, Object>> graphStudies(Tenant t) {
         return t.db.read("""
                 MATCH (s:Study)
                 CALL (s) { OPTIONAL MATCH (x:StudySubject {studyId: s.studyId}) RETURN count(x) AS subjects }
@@ -317,7 +334,8 @@ public final class App {
                 CALL (s) { OPTIONAL MATCH (s)-[:HAS_PROTOCOL_VERSION]->(pv) RETURN count(pv) AS protocolVersions }
                 RETURN s.studyId AS studyId, s.title AS title, subjects, sites, protocolVersions,
                        CASE WHEN toLower(coalesce(s.sourceRef, '')) CONTAINS '.xml' THEN 'CDISC ODM'
-                            WHEN toLower(coalesce(s.sourceRef, '')) CONTAINS '.json' THEN 'CDISC USDM' ELSE null END AS source
+                            WHEN toLower(coalesce(s.sourceRef, '')) CONTAINS '.json' THEN 'CDISC USDM'
+                            WHEN s.sourceRef = 'typed in' THEN 'Typed in' ELSE null END AS source
                 ORDER BY subjects DESC, studyId""", Map.of());
     }
 
@@ -330,7 +348,7 @@ public final class App {
         var list = studyList(t);
         String dflt = list.isEmpty() ? "" : String.valueOf(list.get(0).get("studyId"));
         for (var s : list) if (s.get("studyId").equals(Mcp.DEFAULT_STUDY)) dflt = Mcp.DEFAULT_STUDY;  // CT_STUDY, when it names a study in the graph
-        json(ex, 200, Map.of("studies", list, "default", dflt));
+        json(ex, 200, Map.of("studies", list, "default", dflt, "admin", p.admin(), "tenant", t.id));
     }
 
     /** The study ID the page selected, if it names a study in the graph; null means all studies. */
@@ -385,24 +403,27 @@ public final class App {
 
     /** GET /api/sources -> manifest; GET /api/sources/odm/{file}[?download=1] -> the ODM XML exactly as loaded. */
     static void sources(HttpExchange ex) throws IOException {
-        if (!authorized(ex)) return;
+        Access.Principal p = principal(ex);
+        if (p == null) return;
+        Tenant t = Tenant.of(p);
         String path = ex.getRequestURI().getPath();
-        JsonNode manifest;
-        try (InputStream in = source("manifest.json")) {
-            if (in == null) { json(ex, 200, Map.of("files", List.of())); return; }
-            manifest = M.readTree(in);
+        ArrayNode files = M.createArrayNode();
+        try (InputStream in = source("manifest.json")) {   // the startup bundle's ODM files
+            if (in != null) files.addAll((ArrayNode) M.readTree(in).path("files"));
         }
-        if (path.equals("/api/sources") || path.equals("/api/sources/")) { json(ex, 200, manifest); return; }
-        String name = path.startsWith("/api/sources/odm/") ? path.substring("/api/sources/odm/".length()) : "";
+        for (var f : Imports.sourceFiles(t)) files.add(M.valueToTree(f));   // and those of the studies added in the app
+        if (path.equals("/api/sources") || path.equals("/api/sources/")) { json(ex, 200, Map.of("files", files)); return; }
+        String name = java.net.URLDecoder.decode(path.startsWith("/api/sources/odm/") ? path.substring("/api/sources/odm/".length()) : "", StandardCharsets.UTF_8);
         boolean listed = false;
-        for (JsonNode f : manifest.path("files")) listed |= f.path("name").asText().equals(name);
+        for (JsonNode f : files) listed |= f.path("name").asText().equals(name);
         if (!listed) { json(ex, 404, Map.of("error", "No ODM file named '" + name + "'")); return; }  // only files in the manifest
-        try (InputStream in = source(name)) {
+        Path imported = name.startsWith("imports/") ? Imports.sourceFile(t, name) : null;
+        try (InputStream in = imported != null ? Files.newInputStream(imported) : source(name)) {
             if (in == null) { json(ex, 404, Map.of("error", "File missing: " + name)); return; }
             byte[] b = in.readAllBytes();
             ex.getResponseHeaders().set("Content-Type", "application/xml; charset=utf-8");
             String q = ex.getRequestURI().getQuery();
-            if (q != null && q.contains("download=1")) ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + name + "\"");
+            if (q != null && q.contains("download=1")) ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + name.substring(name.lastIndexOf('/') + 1) + "\"");
             ex.sendResponseHeaders(200, b.length);
             try (OutputStream o = ex.getResponseBody()) { o.write(b); }
         }
