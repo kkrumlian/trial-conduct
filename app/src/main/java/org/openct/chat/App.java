@@ -109,6 +109,8 @@ public final class App {
         server.createContext("/api/imports", Imports::handle);
         server.createContext("/api/chats", Chats::handle);
         server.createContext("/api/ui/action", Views::action);
+        server.createContext("/api/pins", Workspace::handlePins);
+        server.createContext("/api/prep", Workspace::handlePrep);
         server.createContext("/api/subjects", ex -> {
             Access.Principal p = principal(ex);
             if (p == null) return;
@@ -509,6 +511,7 @@ public final class App {
     static final String UI_NOTE = """
             - When the answer is a list of deviations, visits due, adverse events or sites, a study's overview, or one subject's history,
               call show_view so the user gets an interactive panel (sortable table, metric cards, timeline) with drill-down buttons.
+              When the user asks to prepare a monitoring visit to a site ("prepare my S01 visit"), call show_view with view visit_prep and the site.
               Then answer in a few sentences with the key evidence; don't repeat the panel's table in Markdown.""";
 
     /** Tools whose definition has a `study` parameter: the selected study is filled in when the model leaves it out. */

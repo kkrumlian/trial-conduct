@@ -100,6 +100,57 @@ details.tool pre{margin:0;border-top:1px solid var(--line);padding:8px 10px;max-
 .tc-tl-list li.overdue::before{border-color:var(--err)}
 .tc-tl-date{font-family:var(--mono);font-size:12px;display:grid} .tc-tl-date span{color:var(--muted)}
 .tc-tl-body{min-width:0}
+/* panel bar: pin, export */
+.tc-panel-bar{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;float:right;margin:-4px -6px 4px 8px;position:relative;z-index:1}
+.tc-panel-bar button{all:unset;cursor:pointer;font-size:12px;color:var(--muted);border:1px solid transparent;border-radius:6px;padding:2px 8px}
+.tc-panel-bar button:hover{border-color:var(--line);color:var(--ink)} .tc-panel-bar button:focus-visible{outline:2px solid var(--accent)}
+.tc-panel-bar button[disabled]{opacity:.5;cursor:default}
+/* drill-down: metric cards that filter the table */
+button.tc-metric{all:unset;box-sizing:border-box;cursor:pointer;min-width:120px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg);display:block}
+button.tc-metric:hover{border-color:var(--accent)} button.tc-metric:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.tc-metric.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--accent-soft)}
+.tc-drilled{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;border:1px solid var(--accent);color:var(--accent);border-radius:999px;padding:0 4px 0 10px}
+.tc-drilled button{all:unset;cursor:pointer;padding:0 6px;font-size:14px;line-height:1.3}
+.tc-drilled button:focus-visible{outline:2px solid var(--accent)}
+/* visit prep checklist */
+.tc-check{display:grid;gap:10px;margin-top:8px}
+.tc-check-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:13px}
+.tc-check-bar progress{width:160px;accent-color:var(--accent)}
+.tc-check-sec h4{margin:4px 0 2px;font-size:14px}
+.tc-check-hint{margin:0 0 4px;font-size:12.5px}
+.tc-check-sec ul{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.tc-check-sec li{display:flex;gap:8px;align-items:flex-start;padding:4px 6px;border-radius:8px;font-size:13.5px}
+.tc-check-sec li:hover{background:var(--bg)}
+.tc-check-sec li input{margin-top:3px;accent-color:var(--accent);width:16px;height:16px;flex:none}
+.tc-check-sec li label{flex:1;display:flex;flex-wrap:wrap;gap:2px 10px;cursor:pointer;min-width:0}
+.tc-check-sec li.done .tc-check-l{text-decoration:line-through;color:var(--muted)}
+.tc-check-l.err{color:var(--err)} .tc-check-l{font-weight:550}
+.tc-link{all:unset;cursor:pointer;color:var(--accent);font-size:12.5px;white-space:nowrap}
+.tc-link:hover{text-decoration:underline} .tc-link:focus-visible{outline:2px solid var(--accent)}
+/* Home: pinned panels */
+.home{flex:1;overflow-y:auto}
+.home .inner{max-width:980px;margin:0 auto;padding:20px max(16px,env(safe-area-inset-left)) 48px;display:grid;gap:14px}
+.home h2{margin:0;font-size:20px} .home .empty-state{color:var(--muted);border:1px dashed var(--line);border-radius:12px;padding:24px} .home .sub{margin:0;color:var(--muted);font-size:14px;max-width:72ch}
+.pin{display:grid;gap:8px;min-width:0}
+.pin .pin-more{display:grid;gap:8px}
+.pin-err{border:1px dashed var(--line);border-radius:12px;padding:12px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+/* print one panel (Export PDF): only #tc-print-root is printed */
+#tc-print-root{display:none}
+@media print{
+  body.tc-printing{display:block;background:#fff;color:#000;height:auto}
+  body.tc-printing > :not(#tc-print-root){display:none!important}
+  body.tc-printing #tc-print-root{display:block;font-size:12px}
+  #tc-print-root .tc-print-head{display:block;padding:0 0 8px;border:0;border-bottom:1px solid #999;margin-bottom:10px;background:none}
+  #tc-print-root .tc-print-head h1{font-size:18px;margin:0 0 2px} #tc-print-root .tc-print-head p{margin:0 0 4px;color:#444}
+  #tc-print-root .tc-print-blind{font-weight:600}
+  #tc-print-root .a2ui-panel{border:0;padding:0}
+  #tc-print-root .tc-panel-bar,#tc-print-root .tc-table-bar input,#tc-print-root .tc-more,#tc-print-root .tc-check-bar label,
+  #tc-print-root .tc-link,#tc-print-root a2ui-basic-row:last-child .a2ui-button,#tc-print-root .tc-drilled button{display:none!important}
+  #tc-print-root .tc-scroll,#tc-print-root .tc-tl-list{max-height:none;overflow:visible}
+  #tc-print-root .tc-table th{position:static}
+  #tc-print-root tr,#tc-print-root li{break-inside:avoid}
+  #tc-print-root .tc-long{max-width:none}
+}
 .error{background:var(--err-soft);color:var(--err);border-radius:8px;padding:8px 12px;font-size:14px}
 footer{border-top:1px solid var(--line);background:var(--panel);padding:12px max(16px,env(safe-area-inset-left)) calc(12px + env(safe-area-inset-bottom))}
 form{max-width:880px;margin:0 auto;display:flex;gap:8px;align-items:flex-end}
@@ -349,7 +400,7 @@ a.graphlink{font-size:13px;color:var(--accent);text-decoration:none} a.graphlink
 <div class="studybar" id="studybar">
   <button class="iconbtn" id="sopen" type="button" aria-label="Open the menu" aria-controls="side">☰</button>
   <div class="stitle" id="stitle"></div>
-  <nav class="tabs" id="stabs" aria-label="Study views"><a href="#chat" id="tab-chat">Chat</a><a href="#graph" id="tab-graph">Graph</a><a href="#files" id="tab-odm">Files</a><a href="#settings" id="tab-settings">Settings</a></nav>
+  <nav class="tabs" id="stabs" aria-label="Study views"><a href="#home" id="tab-home">Home</a><a href="#chat" id="tab-chat">Chat</a><a href="#graph" id="tab-graph">Graph</a><a href="#files" id="tab-odm">Files</a><a href="#settings" id="tab-settings">Settings</a></nav>
 </div>
 <section class="view" id="view-chat">
 <main id="main"><div class="thread" id="thread"></div></main>
@@ -377,6 +428,12 @@ a.graphlink{font-size:13px;color:var(--accent);text-decoration:none} a.graphlink
       <div id="cy" role="img" aria-label="Graph of the subject's records"></div>
     </div>
   </div>
+</section>
+<section class="view" id="view-home" hidden>
+ <div class="home"><div class="inner">
+  <div><h2 id="home-title">Home</h2><p class="sub">Panels you pinned from chat answers. Each one runs again, with today's data, every time you open Home.</p></div>
+  <div id="pins" style="display:grid;gap:14px"></div>
+ </div></div>
 </section>
 <section class="view" id="view-studies" hidden>
  <div class="studies"><div class="inner">
@@ -511,6 +568,7 @@ fetch("/api/me").then(r => r.ok ? r.json() : null).then(m => {
   if (!document.getElementById("view-studies").hidden) showStudies(false);
   if (m && m.signInRequired) document.getElementById("signout").hidden = false;
   document.getElementById("tab-studies").hidden = !me.admin;
+  if (window.TCUI) TCUI.unblinded = !!(m && (m.admin || m.access === "unblinded"));
   if (m && m.user) {
     const role = m.admin ? "Admin" : m.access === "unblinded" ? "Unblinded" : "Blinded";
     document.getElementById("who").textContent = m.user;
@@ -540,7 +598,7 @@ const SUGGESTIONS = [
 ];
 const $ = s => document.querySelector(s);
 const thread = $("#thread"), input = $("#input"), sendBtn = $("#send");
-let history = [], busy = false, ready = false, panelDisposers = [];
+let history = [], busy = false, ready = false, panelDisposers = [], asOfDate = "";
 // chats are saved on the server, per user and study: chatId is the open one (null = a new chat, saved after its first answer)
 let chatId = null, chats = [];
 const save = () => {};
@@ -597,6 +655,8 @@ function studyChanged(byUser) {
   loadSubjects().then(() => { if (!document.getElementById("view-graph").hidden || gdata) graphForStudy(); });
   // ODM files: only this study's files
   if (manifest) showFiles();
+  // Home: this study's pins
+  if (!document.getElementById("view-home").hidden) loadHome();
 }
 
 const DESIGN_SUGGESTIONS = [
@@ -648,8 +708,28 @@ function render() {
 function clearPanels() { panelDisposers.forEach(f => f()); panelDisposers = []; }
 function drawPanel(d, panel, idx) {
   if (!window.TCUI) return;
-  panelDisposers.push(TCUI.render(d.querySelector(".ui"), panel, a => panelAction(d, a, idx)));
+  panelDisposers.push(TCUI.render(d.querySelector(".ui"), panel, a => panelAction(d, a, idx), panelTools(panel, true)));
 }
+// the buttons on a panel's bar: Pin (chat panels that carry their query), CSV, PDF
+function panelTools(panel, pinnable) {
+  const tools = [];
+  if (pinnable && panel.query) tools.push({ label: "📌 Pin", title: `Pin "${panel.title}" to Home`, run: (w, b) => pinPanel(panel, b) });
+  tools.push({ label: "CSV", title: `Download "${panel.title}" as CSV`, run: w => TCUI.exportCsv(w, panel.title) });
+  tools.push({ label: "PDF", title: `Print "${panel.title}" or save it as PDF`, run: w => TCUI.printPanel(w, { title: panel.title, study: studyName(), user: me.user, asOf: asOfDate }) });
+  return tools;
+}
+async function pinPanel(panel, b) {
+  b.disabled = true;
+  try {
+    const j = await api("POST", "/api/pins", { study: study || "all", title: panel.title, query: panel.query });
+    b.textContent = j.already ? "Pinned already" : "Pinned ✓"; b.title = "On Home: open the Home tab to see it";
+  } catch (e) { b.disabled = false; alert(e.message); }
+}
+// visit prep ticks are saved per user, study and site
+if (window.TCUI) TCUI.hooks = {
+  loadChecks: async (s, site) => (await api("GET", `/api/prep?study=${encodeURIComponent(s)}&site=${encodeURIComponent(site)}`)).done,
+  saveCheck: async (s, site, item, done) => (await api("POST", "/api/prep", { study: s, site, item, done })).done
+};
 async function panelAction(d, a, idx) {
   if (a.name === "open_graph") { if (a.context.subject) location.hash = "#graph/" + encodeURIComponent(a.context.subject); return; }
   const box = d.querySelector(".ui"), wait = document.createElement("div");
@@ -843,6 +923,7 @@ async function poll() {
     const s = await (await fetch("/api/health")).json();
     const pill = $("#pill");
     ready = s.phase === "ready";
+    if (s.asOf) asOfDate = s.asOf;
     pill.className = "sdot " + (ready ? "ready" : s.phase === "error" ? "error" : "loading");
     const st = ready ? `Ready · ${s.subjects} subjects loaded` : s.phase === "loading" ? "Loading data" : s.phase;
     pill.title = st + (s.detail ? ` (${s.detail})` : ""); pill.setAttribute("aria-label", st);
@@ -1113,10 +1194,75 @@ async function loadImport() {
   } catch (e) { wiz.busy = false; drawWizard(); err(e.message); }
 }
 
+// ------------------------------------------------------------------ Home: pinned panels, each run again when Home opens
+let homeDisposers = [], homeLoad = 0, homeFocus = null;   // homeFocus: {id, label} of a bar button to focus once its pin is drawn
+async function loadHome() {
+  const box = document.getElementById("pins"), key = study || "all", my = ++homeLoad;
+  document.getElementById("home-title").textContent = "Home · " + (study || "All studies");
+  homeDisposers.forEach(f => f()); homeDisposers = [];
+  box.innerHTML = `<div class="thinking">Loading your pins</div>`;
+  let pins;
+  try { pins = (await api("GET", "/api/pins?study=" + encodeURIComponent(key))).pins || []; }
+  catch (e) { box.innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
+  if (my !== homeLoad) return;
+  box.innerHTML = pins.length ? "" : `<div class="empty-state">Nothing pinned yet. Ask a question in Chat, then use <b>📌 Pin</b> on a panel (a table, a timeline or a visit prep checklist) to keep it here.</div>`;
+  pins.forEach((p, i) => {
+    const el = document.createElement("div"); el.className = "pin"; el.dataset.id = p.id;
+    box.append(el);
+    drawPin(el, p, i, pins);
+  });
+}
+async function drawPin(el, p, i, pins) {
+  el.innerHTML = `<div class="tc-loading thinking">Running ${esc(p.title)}</div>`;
+  const key = study || "all";
+  const tools = [
+    { label: "↑", title: `Move "${p.title}" up`, disabled: i === 0, run: () => movePin(pins, i, -1) },
+    { label: "↓", title: `Move "${p.title}" down`, disabled: i === pins.length - 1, run: () => movePin(pins, i, 1) },
+    { label: "Refresh", title: `Run "${p.title}" again`, run: () => drawPin(el, p, i, pins) },
+    { label: "Unpin", title: `Remove "${p.title}" from Home`, run: () => unpin(p) }];
+  let panel;
+  try { panel = (await api("GET", `/api/pins/${encodeURIComponent(p.id)}/panel?study=${encodeURIComponent(key)}`)).panel; }
+  catch (e) {
+    el.innerHTML = `<div class="pin-err"><b>${esc(p.title)}</b><span class="error">${esc(e.message)}</span><button class="btn" type="button">Unpin</button></div>`;
+    el.querySelector("button").onclick = () => unpin(p); return;
+  }
+  el.innerHTML = "";
+  panel.title = p.title;
+  const more = document.createElement("div"); more.className = "pin-more";
+  homeDisposers.push(TCUI.render(el, panel, a => pinAction(more, a), [...tools, ...panelTools(panel, false)]));
+  el.append(more);
+  if (homeFocus && homeFocus.id === p.id) {
+    const b = [...el.querySelectorAll(".tc-panel-bar button")].find(x => x.textContent === homeFocus.label && !x.disabled) || el.querySelector(".tc-panel-bar button:not([disabled])");
+    homeFocus = null; b?.focus();
+  }
+}
+// a row or button in a pinned panel opens its panel under the pin (not saved)
+async function pinAction(more, a) {
+  if (a.name === "open_graph") { if (a.context.subject) location.hash = "#graph/" + encodeURIComponent(a.context.subject); return; }
+  more.innerHTML = `<div class="tc-loading thinking">Loading</div>`;
+  try {
+    const j = await api("POST", "/api/ui/action", { name: a.name, context: a.context });
+    more.innerHTML = "";
+    homeDisposers.push(TCUI.render(more, j.panel, x => pinAction(more, x), [{ label: "Close", title: "Close this panel", run: () => { more.innerHTML = ""; } }, ...panelTools(j.panel, true)]));
+    more.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  } catch (e) { more.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+}
+async function movePin(pins, i, dir) {
+  const ids = pins.map(p => p.id), j = i + dir; if (j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  try { await api("POST", "/api/pins/order", { study: study || "all", ids }); } catch (e) { alert(e.message); }
+  homeFocus = { id: ids[j], label: dir < 0 ? "↑" : "↓" };
+  await loadHome();
+}
+async function unpin(p) {
+  try { await api("DELETE", `/api/pins/${encodeURIComponent(p.id)}?study=${encodeURIComponent(study || "all")}`); } catch (e) { alert(e.message); return; }
+  loadHome();
+}
+
 // ------------------------------------------------------------------ views (hash routing)
 function currentView(h) {
   h = h === undefined ? location.hash : h;
-  return h === "#files" ? "odm" : h === "#settings" ? "settings" : h === "#about" ? "about" : h.startsWith("#studies") ? "studies" : h.startsWith("#graph") ? "graph" : "chat";
+  return h === "#home" ? "home" : h === "#files" ? "odm" : h === "#settings" ? "settings" : h === "#about" ? "about" : h.startsWith("#studies") ? "studies" : h.startsWith("#graph") ? "graph" : "chat";
 }
 function route() {
   const h = location.hash;
@@ -1124,8 +1270,9 @@ function route() {
   const fm = h.match(/^#studies\/(.+)\/files$/);
   if (fm || h === "#odm") { if (fm) selectStudy(decodeURIComponent(fm[1]), true); location.replace("#files"); return; }
   const v = currentView(h);
-  for (const x of ["chat", "graph", "odm", "settings", "studies", "about"]) document.getElementById("view-" + x).hidden = v !== x;
-  for (const x of ["chat", "graph", "odm", "settings", "studies", "about"]) document.getElementById("tab-" + x).setAttribute("aria-current", v === x ? "page" : "false");
+  for (const x of ["home", "chat", "graph", "odm", "settings", "studies", "about"]) document.getElementById("view-" + x).hidden = v !== x;
+  for (const x of ["home", "chat", "graph", "odm", "settings", "studies", "about"]) document.getElementById("tab-" + x).setAttribute("aria-current", v === x ? "page" : "false");
+  if (v === "home") loadHome(); else { homeDisposers.forEach(f => f()); homeDisposers = []; }
   renderStudybar(); closeSide();
   if (v === "chat" && h.startsWith("#chat/")) { const id = decodeURIComponent(h.slice(6)); if (id !== chatId) openChat(id); }
   if (v === "odm") loadManifest();

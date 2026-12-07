@@ -26,6 +26,9 @@ final class Views {
     static final String BASIC = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json";
     static final String CATALOG = "https://trialconduct.com/a2ui/catalogs/trial-conduct/v1.json";
 
+    /** The tools the monitoring visit prep pack (view visit_prep) draws on, besides one fixed read for open queries. */
+    static final List<String> PREP_TOOLS = List.of("visits_due", "deviation_log", "adverse_events", "safety_reporting_status", "site_scorecard");
+
     /** Each view and the read-only tool it draws. None of them is an unblinding tool (checked at class load). */
     static final Map<String, String> VIEWS = new LinkedHashMap<>();
     static {
@@ -35,8 +38,25 @@ final class Views {
         VIEWS.put("visits_due", "visits_due");
         VIEWS.put("adverse_events", "adverse_events");
         VIEWS.put("study_overview", "study_overview");
+        VIEWS.put("visit_prep", "visits_due");   // composite: also PREP_TOOLS and a fixed open-queries query
         for (String tool : VIEWS.values())
             if (Access.UNBLINDING_TOOLS.contains(tool)) throw new IllegalStateException("view tool " + tool + " unblinds");
+        for (String tool : PREP_TOOLS)
+            if (Access.UNBLINDING_TOOLS.contains(tool)) throw new IllegalStateException("visit prep tool " + tool + " unblinds");
+    }
+
+    /** Arguments a view keeps (and a pin stores); anything else is dropped. */
+    static Map<String, Object> cleanArgs(Map<String, Object> in) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (in == null) return out;
+        for (String k : List.of("subject", "study", "site")) {
+            String v = str(in.get(k));
+            if (v != null && v.length() <= 80) out.put(k, v);
+        }
+        Object d = in.get("days_ahead");
+        if (d != null) try { out.put("days_ahead", Math.max(0, Math.min(365, Long.parseLong(String.valueOf(d).replaceAll("\\.0+$", ""))))); } catch (NumberFormatException ignored) { }
+        if (Boolean.parseBoolean(String.valueOf(in.get("serious_only")))) out.put("serious_only", true);
+        return out;
     }
 
     /** Actions a panel may send, and the view each one opens. open_graph is handled in the page (it only navigates). */
@@ -44,7 +64,8 @@ final class Views {
             "open_subject", "subject_timeline",
             "site_deviations", "deviations",
             "site_visits_due", "visits_due",
-            "subject_adverse_events", "adverse_events");
+            "subject_adverse_events", "adverse_events",
+            "site_visit_prep", "visit_prep");
 
     /** Arguments an action may carry; anything else in its context is dropped. */
     static final Set<String> ACTION_ARGS = Set.of("subject", "study", "site");
@@ -60,12 +81,14 @@ final class Views {
                 subject's visit timeline, with buttons to drill in (open a subject, a site's deviations). Use it when the answer is a list \
                 (deviations, visits due, adverse events, sites) or one subject's history. It returns the same data as the matching tool \
                 (subject_timeline, deviation_log, site_scorecard, visits_due, adverse_events, study_overview), so don't call that tool too. \
+                visit_prep is a monitoring visit prep pack for one site ("prepare my S01 visit"): a checklist the user ticks off of overdue \
+                and due visits, open deviations, adverse events and late safety reports, open queries and data quality gaps. \
                 The user sees the panel under your answer: keep the text short (the headline and the evidence that matters) and don't \
                 repeat the table.""");
         ObjectNode schema = fn.putObject("parameters").put("type", "object");
         ObjectNode props = schema.putObject("properties");
         ObjectNode view = props.putObject("view").put("type", "string").put("description",
-                "subject_timeline (needs subject), deviations, site_scorecard, visits_due, adverse_events, study_overview");
+                "subject_timeline (needs subject), deviations, site_scorecard, visits_due, adverse_events, study_overview, visit_prep (needs site)");
         ArrayNode e = view.putArray("enum");
         VIEWS.keySet().forEach(e::add);
         props.putObject("subject").put("type", "string").put("description", "Subject key, e.g. S01-1011 (subject_timeline; optional for adverse_events)");
@@ -80,7 +103,8 @@ final class Views {
     }
 
     /** A rendered panel: the tool result (for the model) and the A2UI messages (for the page). */
-    record Panel(Map<String, Object> result, ArrayNode messages, String title) {
+    record Panel(Map<String, Object> result, ArrayNode messages, String title, String view, Map<String, Object> args) {
+        Panel(Map<String, Object> result, ArrayNode messages, String title) { this(result, messages, title, null, null); }
         boolean ok() { return messages != null; }
     }
 
@@ -91,10 +115,10 @@ final class Views {
     static Panel render(Tenant t, Access.Principal who, String view, Map<String, Object> args) {
         String tool = VIEWS.get(view);
         if (tool == null) return new Panel(Map.of("error", "Unknown view '" + view + "'. Use one of " + VIEWS.keySet()), null, null);
-        Map<String, Object> a = new HashMap<>(args == null ? Map.of() : args);
-        a.remove("view");
-        if (view.equals("subject_timeline") && (a.get("subject") == null || String.valueOf(a.get("subject")).isBlank()))
+        Map<String, Object> a = cleanArgs(args);
+        if (view.equals("subject_timeline") && a.get("subject") == null)
             return new Panel(Map.of("error", "subject_timeline needs a subject key"), null, null);
+        if (view.equals("visit_prep")) return visitPrep(t, who, a);
         Map<String, Object> result = Access.call(t.tools, tool, a, who);
         if (result.containsKey("error")) return new Panel(result, null, null);
         JsonNode r = App.M.valueToTree(result);
@@ -110,7 +134,7 @@ final class Views {
             case "study_overview" -> studyOverview(b, r);
             default -> throw new IllegalStateException(view);
         };
-        return new Panel(result, b.messages(), title);
+        return new Panel(result, b.messages(), title, view, a);
     }
 
     /** Removes every field that could show treatment assignment, at any depth (blinded users). */
@@ -169,16 +193,18 @@ final class Views {
         b.data.set("rows", r.path("deviations"));
         long important = r.path("byClass").path("IMPORTANT").asLong(0);
         String metrics = b.row("metrics", List.of(
-                b.metric("m_total", "Deviations", r.path("total").asLong(), site == null ? study : study + " · site " + site, "neutral"),
-                b.metric("m_open", "Open", r.path("open").asLong(), "not resolved", r.path("open").asLong() > 0 ? "warn" : "ok"),
-                b.metric("m_imp", "Important", important, "class IMPORTANT", important > 0 ? "err" : "ok")));
+                b.metric("m_total", "Deviations", r.path("total").asLong(), site == null ? study : study + " · site " + site, "neutral", all()),
+                b.metric("m_open", "Open", r.path("open").asLong(), "not resolved", r.path("open").asLong() > 0 ? "warn" : "ok", blankF("resolvedOn")),
+                b.metric("m_imp", "Important", important, "class IMPORTANT", important > 0 ? "err" : "ok", eq("class", "IMPORTANT"))));
         b.table("table", null, List.of(
                 col("subject", "Subject", "subject"), col("site", "Site", "text"), col("category", "Category", "code"),
                 col("class", "Class", "code"), col("visit", "Visit", "text"), col("occurredOn", "Occurred", "date"),
                 col("reportedOn", "Reported", "date"), col("resolvedOn", "Resolved", "date"), col("daysOpen", "Days open", "number"),
                 col("text", "Description", "long"), col("evidence", "Evidence", "key")),
                 "open_subject", List.of("subject"), r.path("truncated").asBoolean() ? "Showing the first 100 of " + r.path("total").asLong() + "." : null);
-        b.root(b.heading("Protocol deviations" + (site == null ? "" : " at " + site)), metrics, "table");
+        if (site != null) b.root(b.heading("Protocol deviations at " + site), metrics, "table",
+                b.row("actions", List.of(b.button("b_prep", "Prepare a visit to " + site, "site_visit_prep", Map.of("site", site, "study", study), false))));
+        else b.root(b.heading("Protocol deviations"), metrics, "table");
         return "Deviations " + study + (site == null ? "" : " " + site);
     }
 
@@ -203,14 +229,17 @@ final class Views {
         long overdue = s.path("overdue").asLong(0), now = s.path("due now").asLong(0), up = s.path("upcoming").asLong(0);
         String site = str(a.get("site"));
         String metrics = b.row("metrics", List.of(
-                b.metric("m_over", "Overdue", overdue, "window closed, no visit", overdue > 0 ? "err" : "ok"),
-                b.metric("m_now", "Due now", now, "window open", now > 0 ? "warn" : "ok"),
-                b.metric("m_up", "Upcoming", up, "within " + (a.get("days_ahead") == null ? 14 : a.get("days_ahead")) + " days", "neutral")));
+                b.metric("m_over", "Overdue", overdue, "window closed, no visit", overdue > 0 ? "err" : "ok", eq("status", "overdue")),
+                b.metric("m_now", "Due now", now, "window open", now > 0 ? "warn" : "ok", eq("status", "due now")),
+                b.metric("m_up", "Upcoming", up, "within " + (a.get("days_ahead") == null ? 14 : a.get("days_ahead")) + " days", "neutral", eq("status", "upcoming"))));
         b.table("table", null, List.of(
                 col("status", "Status", "status"), col("subject", "Subject", "subject"), col("site", "Site", "text"), col("visit", "Visit", "text"),
                 col("windowOpens", "Window opens", "date"), col("windowCloses", "Window closes", "date"), col("missedVisitReported", "Missed visit reported", "bool")),
                 "open_subject", List.of("subject"), r.path("truncated").asBoolean() ? "Showing the first 200." : null);
-        b.root(b.heading("Visits due" + (site == null ? "" : " at " + site)), metrics, "table");
+        String vstudy = str(a.get("study"));
+        if (site != null && vstudy != null) b.root(b.heading("Visits due at " + site), metrics, "table",
+                b.row("actions", List.of(b.button("b_prep", "Prepare a visit to " + site, "site_visit_prep", Map.of("site", site, "study", vstudy), false))));
+        else b.root(b.heading("Visits due" + (site == null ? "" : " at " + site)), metrics, "table");
         return "Visits due" + (site == null ? "" : " " + site);
     }
 
@@ -219,9 +248,9 @@ final class Views {
         String subject = str(a.get("subject")), site = str(a.get("site"));
         long total = r.path("total").asLong(), serious = r.path("serious").asLong(), te = r.path("treatmentEmergent").asLong();
         String metrics = b.row("metrics", List.of(
-                b.metric("m_total", "Adverse events", total, r.path("study").asText(), "neutral"),
-                b.metric("m_ser", "Serious", serious, "SAEs", serious > 0 ? "err" : "ok"),
-                b.metric("m_te", "Treatment-emergent", te, "on or after day 0", "neutral")));
+                b.metric("m_total", "Adverse events", total, r.path("study").asText(), "neutral", all()),
+                b.metric("m_ser", "Serious", serious, "SAEs", serious > 0 ? "err" : "ok", eq("serious", true)),
+                b.metric("m_te", "Treatment-emergent", te, "on or after day 0", "neutral", eq("treatmentEmergent", true))));
         List<ObjectNode> cols = new ArrayList<>(List.of(
                 col("subject", "Subject", "subject"), col("site", "Site", "text"), col("term", "Preferred term", "text"),
                 col("startedOn", "Started", "date"), col("endedOn", "Ended", "date"), col("serious", "Serious", "flagbool"),
@@ -254,6 +283,149 @@ final class Views {
         return "Overview " + sid;
     }
 
+    // ------------------------------------------------------------------ monitoring visit prep pack
+    /** Open data queries at one site of one study (no values: only where the query sits and how old it is). */
+    static final String OPEN_QUERIES = """
+            MATCH (qy:DataQuery)-[:QUERY_STATUS]->(:QueryStatus {code: 'QUERY_OPEN'}), (qy)-[:RAISED_ON]->(iv)-[:VALUE_FOR]->(i),
+                  (fi:FormInstance)-[:HAS_ITEM_VALUE]->(iv), (fi)-[:COLLECTED_AT]->(o)-[:FOR_SUBJECT]->(s:StudySubject {studyId: $sid}),
+                  (s)-[:ENROLLED_AT]->(:Site {siteId: $site}), (o)-[:OCCURRENCE_OF]->(v)
+            RETURN s.studyId + '|' + s.subjectKey AS subject, v.oid AS visit, i.oid AS item, qy.key AS query, qy.openedOn AS openedOn,
+                   duration.inDays(qy.openedOn, $asOf).days AS daysOpen
+            ORDER BY openedOn, query LIMIT 300""";
+
+    /**
+     * A checklist for a monitoring visit to one site: visits overdue or due, open deviations, serious or ongoing adverse
+     * events, serious events whose reporting is late, open queries and the site's data quality gaps. Each tool runs as
+     * {@code who}, so blinding applies; ticks are saved per user, tenant, study and site ({@link Workspace}).
+     */
+    static Panel visitPrep(Tenant t, Access.Principal who, Map<String, Object> a) {
+        String site = str(a.get("site"));
+        if (site == null) return new Panel(Map.of("error", "visit_prep needs a site, e.g. S01"), null, null);
+        Map<String, Object> q = new HashMap<>();
+        q.put("site", site);
+        if (a.get("study") != null) q.put("study", a.get("study"));
+        Map<String, Object> devR = Access.call(t.tools, "deviation_log", q, who);
+        if (devR.containsKey("error")) return new Panel(devR, null, null);
+        String sid = String.valueOf(devR.get("study"));
+        q.put("study", sid);
+        JsonNode score = null;
+        Map<String, Object> scoreR = Access.call(t.tools, "site_scorecard", Map.of("study", sid), who);
+        for (JsonNode x : App.M.valueToTree(scoreR).path("sites")) if (site.equalsIgnoreCase(x.path("site").asText())) score = x;
+        if (score == null) return new Panel(Map.of("error", "No site " + site + " with subjects in " + sid + "."), null, null);
+        site = score.path("site").asText();
+        q.put("site", site);
+        Map<String, Object> dueArgs = new HashMap<>(q);
+        dueArgs.put("days_ahead", a.getOrDefault("days_ahead", 14L));
+        JsonNode due = tree(Access.call(t.tools, "visits_due", dueArgs, who), who);
+        JsonNode dev = tree(devR, who);
+        JsonNode aes = tree(Access.call(t.tools, "adverse_events", q, who), who);
+        JsonNode saf = tree(Access.call(t.tools, "safety_reporting_status", q, who), who);
+        JsonNode queries = App.M.valueToTree(t.db.read(OPEN_QUERIES, Map.of("sid", sid, "site", site, "asOf", App.AS_OF)));
+
+        ArrayNode sections = App.M.createArrayNode();
+        Map<String, Object> summary = new LinkedHashMap<>();
+        ArrayNode s1 = section(sections, "visits", "Visits overdue or due", "Chase each with the site; an overdue visit needs a missed-visit deviation.");
+        for (JsonNode v : due.path("visits")) {
+            String st = v.path("status").asText();
+            if (st.equals("upcoming")) continue;
+            boolean over = st.equals("overdue");
+            item(s1, "visit|" + v.path("subject").asText() + "|" + v.path("visit").asText(), short_(v.path("subject").asText()) + " · " + v.path("visit").asText() + " " + st,
+                    "window " + v.path("windowOpens").asText() + " to " + v.path("windowCloses").asText()
+                            + (over && !v.path("missedVisitReported").asBoolean() ? " · no missed-visit deviation on file" : ""),
+                    v.path("subject").asText(), over ? "err" : "warn", null);
+        }
+        ArrayNode s2 = section(sections, "deviations", "Open protocol deviations", "Check the corrective action and whether each can be closed.");
+        for (JsonNode d : dev.path("deviations")) {
+            if (!d.path("resolvedOn").isNull() && !d.path("resolvedOn").isMissingNode()) continue;
+            item(s2, "dev|" + d.path("evidence").asText(), short_(d.path("subject").asText()) + " · " + pretty(d.path("category").asText().replaceFirst("^DEV_", "")),
+                    (d.path("class").isTextual() ? pretty(d.path("class").asText()) + " · " : "") + "open " + d.path("daysOpen").asText("?") + " days"
+                            + (d.path("visit").isTextual() ? " · " + d.path("visit").asText() : ""),
+                    d.path("subject").asText(), "IMPORTANT".equals(d.path("class").asText()) ? "err" : "warn", d.path("evidence").asText(null));
+        }
+        ArrayNode s3 = section(sections, "safety", "Adverse events and safety reporting", "Serious or ongoing events, and serious events reported late or not yet.");
+        Set<String> late = new HashSet<>();
+        for (JsonNode e : saf.path("events")) {
+            String sp = e.path("sponsorStatus").asText(), rg = e.path("regulatorStatus").asText("");
+            boolean bad = !sp.equals("on time") || rg.startsWith("overdue") || rg.equals("reported late") || rg.equals("due");
+            if (!bad) continue;
+            late.add(e.path("evidence").asText());
+            item(s3, "report|" + e.path("evidence").asText(), short_(e.path("subject").asText()) + " · SAE report " + sp + (rg.isEmpty() ? "" : " · regulator " + rg),
+                    e.path("term").asText("") + " · aware " + e.path("awareOn").asText("?"), e.path("subject").asText(), "err", e.path("evidence").asText(null));
+        }
+        for (JsonNode e : aes.path("events")) {
+            boolean serious = e.path("serious").asBoolean(), ongoing = e.path("endedOn").isNull() || e.path("endedOn").isMissingNode();
+            if (!serious && !ongoing) continue;
+            item(s3, "ae|" + e.path("evidence").asText(), short_(e.path("subject").asText()) + " · " + (serious ? "SAE: " : "AE: ") + e.path("term").asText(e.path("verbatim").asText("")),
+                    "started " + e.path("startedOn").asText("?") + (ongoing ? " · ongoing" : " · ended " + e.path("endedOn").asText())
+                            + (e.path("severity").isTextual() ? " · " + pretty(e.path("severity").asText()) : ""),
+                    e.path("subject").asText(), serious ? "err" : "warn", e.path("evidence").asText(null));
+        }
+        ArrayNode s4 = section(sections, "queries", "Open data queries", "Review with the coordinator; queries over 30 days old first.");
+        for (JsonNode x : queries)
+            item(s4, "query|" + x.path("query").asText(), short_(x.path("subject").asText()) + " · " + x.path("item").asText() + " at " + x.path("visit").asText(),
+                    "open " + x.path("daysOpen").asText("?") + " days, since " + x.path("openedOn").asText("?"), x.path("subject").asText(),
+                    x.path("daysOpen").asLong() > 30 ? "err" : "warn", x.path("query").asText(null));
+        ArrayNode s5 = section(sections, "quality", "Data quality at the site", "From the site scorecard.");
+        long missing = score.path("missingForms").asLong(), noReason = score.path("changesWithoutReason").asLong(),
+                oow = score.path("outOfWindowUnreported").asLong(), missed = score.path("missedVisitsUnreported").asLong();
+        if (missing > 0) item(s5, "dq|missingForms", missing + " expected form" + (missing == 1 ? "" : "s") + " missing on completed visits", "source data to verify", null, "warn", null);
+        if (noReason > 0) item(s5, "dq|changesWithoutReason", noReason + " value change" + (noReason == 1 ? "" : "s") + " without a reason", "audit trail", null, "warn", null);
+        if (oow > 0) item(s5, "dq|outOfWindowUnreported", oow + " out-of-window visit" + (oow == 1 ? "" : "s") + " with no deviation", "needs a deviation", null, "err", null);
+        if (missed > 0) item(s5, "dq|missedVisitsUnreported", missed + " missed visit" + (missed == 1 ? "" : "s") + " with no deviation", "needs a deviation", null, "err", null);
+        for (JsonNode sec : sections) summary.put(sec.path("title").asText(), sec.path("items").size());
+
+        String surface = newSurfaceId("visit_prep");
+        Builder b = new Builder(surface);
+        b.data.set("sections", sections);
+        b.data.set("done", Workspace.prepState(t, who, sid, site));
+        String metrics = b.row("metrics", List.of(
+                b.metric("m_visits", "Visits to chase", s1.size(), "overdue or due now", s1.size() > 0 ? "warn" : "ok", eq("section", "visits")),
+                b.metric("m_dev", "Open deviations", s2.size(), "not resolved", s2.size() > 0 ? "warn" : "ok", eq("section", "deviations")),
+                b.metric("m_safety", "Safety items", s3.size(), late.isEmpty() ? "serious or ongoing AEs" : late.size() + " late SAE report" + (late.size() == 1 ? "" : "s"), late.isEmpty() ? (s3.size() > 0 ? "warn" : "ok") : "err", eq("section", "safety")),
+                b.metric("m_q", "Open queries", s4.size(), "at " + site, s4.size() > 0 ? "warn" : "ok", eq("section", "queries")),
+                b.metric("m_dq", "Data quality", s5.size(), "gaps to check", s5.size() > 0 ? "warn" : "ok", eq("section", "quality"))));
+        final String siteF = site;
+        b.custom("checklist", "Checklist", o -> {
+            o.put("study", sid).put("site", siteF).put("asOf", App.AS_OF.toString());
+            o.set("sections", path("/sections"));
+            o.set("done", path("/done"));
+            o.putObject("itemAction").put("name", "open_subject").put("study", sid);
+        });
+        String buttons = b.row("actions", List.of(
+                b.button("b_dev", "All deviations at " + site, "site_deviations", Map.of("site", site, "study", sid), false),
+                b.button("b_due", "Visits due at " + site, "site_visits_due", Map.of("site", site, "study", sid), false)));
+        b.root(b.heading("Monitoring visit prep · " + site + " · " + sid), metrics, "checklist", buttons);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("as_of", App.AS_OF.toString());
+        result.put("study", sid);
+        result.put("site", site);
+        result.put("itemsBySection", summary);
+        result.put("sections", App.M.convertValue(sections, List.class));
+        Map<String, Object> args = new LinkedHashMap<>(a);
+        args.put("study", sid);
+        args.put("site", site);
+        return new Panel(result, b.messages(), "Visit prep " + site, "visit_prep", args);
+    }
+
+    static JsonNode tree(Map<String, Object> r, Access.Principal who) {
+        JsonNode n = App.M.valueToTree(r);
+        return who.unblinded() ? n : scrub(n);
+    }
+
+    static ArrayNode section(ArrayNode sections, String id, String title, String hint) {
+        ObjectNode s = sections.addObject().put("id", id).put("title", title).put("hint", hint);
+        return s.putArray("items");
+    }
+
+    static void item(ArrayNode items, String id, String label, String detail, String subject, String tone, String evidence) {
+        if (items.size() >= 200) return;
+        ObjectNode o = items.addObject().put("id", id).put("label", label).put("detail", detail).put("tone", tone);
+        if (subject != null && !subject.isBlank()) o.put("subject", subject);
+        if (evidence != null) o.put("evidence", evidence);
+    }
+
+    static String short_(String key) { return key.contains("|") ? key.substring(key.indexOf('|') + 1) : key; }
+
     static String lastVersion(JsonNode versions) {
         return versions.size() == 0 ? "" : "latest " + versions.get(versions.size() - 1).path("version").asText();
     }
@@ -266,6 +438,12 @@ final class Views {
     static String str(Object o) { return o == null || String.valueOf(o).isBlank() ? null : String.valueOf(o); }
 
     static ObjectNode path(String p) { return App.M.createObjectNode().put("@path", p); }
+
+    /** Drill-down filters for metric cards: all rows, rows whose key equals a value, rows whose key is empty. */
+    static ObjectNode all() { return App.M.createObjectNode().put("all", true); }
+    static ObjectNode eq(String key, String value) { return App.M.createObjectNode().put("key", key).put("equals", value); }
+    static ObjectNode eq(String key, boolean value) { return App.M.createObjectNode().put("key", key).put("equals", value); }
+    static ObjectNode blankF(String key) { return App.M.createObjectNode().put("key", key).put("blank", true); }
 
     static ObjectNode col(String key, String label, String type) {
         return App.M.createObjectNode().put("key", key).put("label", label).put("type", type);
@@ -310,8 +488,14 @@ final class Views {
             o.put("align", "stretch");
         }
 
-        String metric(String id, String label, long value, String detail, String tone) {
-            custom(id, "MetricCard", o -> o.put("label", label).put("value", value).put("detail", detail == null ? "" : detail).put("tone", tone));
+        String metric(String id, String label, long value, String detail, String tone) { return metric(id, label, value, detail, tone, null); }
+
+        /** A metric card; with a filter, clicking it filters the panel's table to the rows it counts (drill-down). */
+        String metric(String id, String label, long value, String detail, String tone, ObjectNode filter) {
+            custom(id, "MetricCard", o -> {
+                o.put("label", label).put("value", value).put("detail", detail == null ? "" : detail).put("tone", tone);
+                if (filter != null) o.set("filter", filter);
+            });
             return id;
         }
 
@@ -398,6 +582,10 @@ final class Views {
         ObjectNode o = App.M.createObjectNode();
         o.put("surfaceId", p.messages().get(0).path("createSurface").path("surfaceId").asText());
         o.put("title", p.title());
+        if (p.view() != null) {   // what the panel shows, so it can be pinned and re-run (never the data itself)
+            ObjectNode q = o.putObject("query").put("view", p.view());
+            q.set("args", App.M.valueToTree(p.args()));
+        }
         o.set("messages", p.messages());
         return o;
     }
