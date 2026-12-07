@@ -57,8 +57,8 @@ check yours before relying on blinded access.
 | Variable | Default | Meaning |
 |---|---|---|
 | `MCP_ENABLED` | `true` | serve `/mcp` and the OAuth endpoints |
-| `APP_USER` / `APP_PASSWORD` / `APP_USER_ROLE` | `admin` / (none) / `unblinded` | the first user (also the chat login) |
-| `APP_USERS_FILE` | (none) | more users, one per line: `username role password` (role `blinded` or `unblinded`; password is the rest of the line). Keep the file readable only by the app |
+| `APP_USER` / `APP_PASSWORD` / `APP_USER_ROLE` | `admin` / (none) / `admin` | the first user (also the chat login); `admin` is unblinded |
+| `APP_USERS_FILE` | (none) | more users, one per line: `username role password` (role `admin`, `unblinded` or `blinded`; password is the rest of the line; `tenant:username` for a user in another tenant). Keep the file readable only by the app |
 | `MCP_TOKEN`, `MCP_TOKEN_UNBLINDED` | (none) | static bearer tokens, blinded and unblinded |
 | `MCP_OAUTH` | `true` | set `false` to accept tokens only |
 | `PUBLIC_URL` | (from the request) | the address people reach the app at, e.g. `https://trials.example.com`; set it behind a proxy that doesn't send `X-Forwarded-Proto`/`X-Forwarded-Host` |

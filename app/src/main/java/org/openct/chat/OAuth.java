@@ -116,7 +116,7 @@ final class OAuth {
         if (p == null) return null;
         Access.User u = Access.USERS.get(p.path("u").asText());
         if (u == null) return null;
-        return new Access.Principal(u.name(), p.path("ub").asBoolean() && u.unblinded(), "oauth");
+        return Access.Principal.of(u, p.path("ub").asBoolean() && u.unblinded(), "oauth");
     }
 
     // ------------------------------------------------------------------ URLs

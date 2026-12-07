@@ -190,9 +190,10 @@ final class Mcp {
     }
 
     static ObjectNode toolsList(Access.Principal p, String study) {
+        if (!Tenant.of(p).ready()) throw new IllegalStateException("not ready yet; try again in a moment");
         ObjectNode r = M.createObjectNode();
         ArrayNode list = r.putArray("tools");
-        for (JsonNode d : Access.definitions(App.tools, p.unblinded())) {
+        for (JsonNode d : Access.definitions(Tenant.of(p).tools, p.unblinded())) {
             JsonNode fn = d.path("function");
             ObjectNode t = list.addObject().put("name", fn.path("name").asText());
             t.put("title", title(fn.path("name").asText()));
@@ -215,8 +216,10 @@ final class Mcp {
     @SuppressWarnings("unchecked")
     static JsonNode toolsCall(JsonNode id, JsonNode params, Access.Principal p, String study) throws IOException {
         String name = params.path("name").asText("");
+        Tenant tenant = Tenant.of(p);
+        if (!tenant.ready()) return error(id, -32603, "Not ready: " + tenant.status.get("phase") + " " + tenant.status.get("detail"));
         boolean known = false, scoped = false;
-        for (JsonNode d : App.tools.definitions())
+        for (JsonNode d : tenant.tools.definitions())
             if (d.path("function").path("name").asText().equals(name)) {
                 known = true;
                 scoped = d.path("function").path("parameters").path("properties").has("study");
@@ -225,7 +228,7 @@ final class Mcp {
         Map<String, Object> args = params.path("arguments").isObject() ? M.convertValue(params.get("arguments"), Map.class) : new HashMap<>();
         if (study != null && scoped && (args.get("study") == null || String.valueOf(args.get("study")).isBlank())) args.put("study", study);
         long t0 = System.nanoTime();
-        Map<String, Object> result = Access.call(App.tools, name, args, p);
+        Map<String, Object> result = Access.call(tenant.tools, name, args, p);
         String text = M.writeValueAsString(result);
         boolean isError = result.containsKey("error");
         App.log("mcp: " + p.user() + " (" + p.role() + ") " + name + " " + M.writeValueAsString(args) + " -> " + text.length() + " chars"

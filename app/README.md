@@ -52,22 +52,53 @@ OPENAI_API_KEY=sk-... APP_PASSWORD=change-me java -jar target/open-ct-chat.jar  
 | `OPENAI_API_KEY` | (none) | your key; without it the chat page is off and the rest (Graph, ODM files, `/mcp`) still works |
 | `OPENAI_MODEL` | `gpt-4.1` | any chat model with function calling on your account |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | for Azure OpenAI or a gateway that speaks the same API |
-| `APP_USER` / `APP_PASSWORD` | `admin` / (none) | browser login; set a password before exposing the app |
-| `APP_USER_ROLE` | `unblinded` | that user's access: `blinded` or `unblinded` |
-| `APP_USERS_FILE` | (none) | more users, one per line: `username role password` |
+| `APP_USER` / `APP_PASSWORD` | `admin` / (none) | browser login (in the default tenant); set a password before exposing the app |
+| `APP_USER_ROLE` | `admin` | that user's access: `admin` (unblinded, and may add, hide and delete studies), `unblinded` or `blinded` |
+| `APP_USERS_FILE` | (none) | more users, one per line: `username role password`; write `tenant:username` to put a user in another tenant |
+| `TENANTS` | (none) | hosted installs: more tenants besides `default`, comma separated, each `id` or `id:Display name` (see [Tenants](#tenants)) |
+| `TENANT_NAME` | `Default` | the default tenant's display name |
 | `MCP_*`, `PUBLIC_URL`, `CT_STUDY` | | the MCP endpoint, its sign-in and default study: see [MCP.md](MCP.md#settings) |
 | `CT_AS_OF` | `2026-11-27` | "today" for overdue visits and query age (the synthetic data's date) |
 | `DATA_DIR` | `./data` (`/data` in Docker) | the embedded database (`graph/`), the OAuth signing key and, if you put it there, the users file |
 | `GRAPH_MODE` | `embedded` | `embedded`: ArcadeDB inside the app, in `DATA_DIR/graph`; `remote`: an ArcadeDB server over Bolt (below) |
 | `ARCADEDB_URI` | `bolt://localhost:7687` | remote mode: the server's Bolt address (host and port) |
 | `ARCADEDB_USER` / `ARCADEDB_PASSWORD` | `root` / (none) | remote mode: the server login; the password is required |
-| `ARCADEDB_DATABASE` | `trialconduct` | remote mode: the database on that server |
-| `LOAD_ON_START` | `auto` | `auto` loads into an empty database, `always` wipes and reloads, `never` skips |
+| `ARCADEDB_DATABASE` | `trialconduct` | remote mode: the default tenant's database on that server; other tenants use `ARCADEDB_DATABASE_<tenant>` |
+| `ARCADEDB_HTTP_URL` | `http://<Bolt host>:2480` | remote mode: ArcadeDB's HTTP API, used only to create a new tenant's database |
+| `LOAD_ON_START` | `auto` | `auto` loads the startup bundle into a new tenant's empty database, `always` wipes each tenant's database and reloads the startup bundle and the studies added in the app, `never` skips |
 | `ARCADEDB_ALLOW_WIPE` | `false` | remote mode: must be `true` as well before `LOAD_ON_START=always` may wipe the remote database |
 | `BUNDLE` | (bundle in the jar) | path to a different `.json.gz` bundle |
 | `MAX_TOOL_ROUNDS`, `MAX_TOOL_CHARS` | `8`, `60000` | limits per question |
 | `SOURCES_DIR` | (copies in the jar) | a folder of ODM files + `manifest.json` to show in the ODM tab instead |
 | `ENABLE_TOOL_ENDPOINT` | `false` | `POST /api/tool-test` runs one tool without the model (testing only; respects the caller's blinding) |
+
+## Tenants
+
+Every study, user, upload and setting belongs to a tenant, and each tenant has its own graph database. A self-hosted
+install has one tenant, `default`, and nothing to set up. A hosted install lists more in `TENANTS` and puts each user in
+one with `tenant:username` in the users file; both run the same code, and every page, tool and MCP call answers
+from the signed-in person's tenant only.
+
+```bash
+TENANTS="acme:Acme Pharma,globex:Globex Bio"
+# APP_USERS_FILE
+acme:alice   admin      alice-password
+acme:bob     blinded    bob-password
+globex:carol unblinded  carol-password
+```
+People sign in with the bare username (`alice`), so usernames must be unique across tenants. `APP_USER` and the MCP
+tokens (`MCP_TOKEN`, `MCP_TOKEN_UNBLINDED`) belong to the default tenant; OAuth sign-ins to `/mcp` see the user's own tenant.
+
+Each tenant keeps `DATA_DIR/tenants/<id>/`: `studies.json` (which studies it holds and the bundle each came from),
+`settings.json` and its embedded database in `graph/`. The default tenant's embedded database stays in
+`DATA_DIR/graph`, where earlier versions kept it, so an existing install carries on without reloading. In remote mode
+the default tenant uses `ARCADEDB_DATABASE` and every other tenant `ARCADEDB_DATABASE_<id>` (for example
+`trialconduct_acme`), which the app creates on the server through its HTTP API the first time it starts.
+
+A new tenant's empty database gets the startup bundle on its first start. A database that already has studies (from an
+earlier version or the Python loaders) is left alone, and its studies are recorded with no bundle, so the app can't
+load them again on its own; restart once with `LOAD_ON_START=always` to reload them from the startup bundle. Not built
+yet: sign-up, a tenant admin console, switching tenants and per-tenant quotas.
 
 ## Embedded or remote database
 
