@@ -431,7 +431,8 @@ a.graphlink{font-size:13px;color:var(--accent);text-decoration:none} a.graphlink
 </section>
 <section class="view" id="view-home" hidden>
  <div class="home"><div class="inner">
-  <div><h2 id="home-title">Home</h2><p class="sub">Panels you pinned from chat answers. Each one runs again, with today's data, every time you open Home.</p></div>
+  <div><h2 id="home-title">Home</h2><p class="sub">The study's findings, then the panels you pinned from chat answers. Each one runs again, with today's data, every time you open Home.</p></div>
+  <div id="home-findings" class="pin"></div>
   <div id="pins" style="display:grid;gap:14px"></div>
  </div></div>
 </section>
@@ -598,7 +599,8 @@ const SUGGESTIONS = [
 ];
 const $ = s => document.querySelector(s);
 const thread = $("#thread"), input = $("#input"), sendBtn = $("#send");
-let history = [], busy = false, ready = false, panelDisposers = [], asOfDate = "";
+let history = [], busy = false, ready = false, panelDisposers = [];
+const asOfDate = () => studyInfo(study)?.asOf || "";   // the selected study's evaluation date (today, or the demo's fixed date)
 // chats are saved on the server, per user and study: chatId is the open one (null = a new chat, saved after its first answer)
 let chatId = null, chats = [];
 const save = () => {};
@@ -715,7 +717,7 @@ function panelTools(panel, pinnable) {
   const tools = [];
   if (pinnable && panel.query) tools.push({ label: "📌 Pin", title: `Pin "${panel.title}" to Home`, run: (w, b) => pinPanel(panel, b) });
   tools.push({ label: "CSV", title: `Download "${panel.title}" as CSV`, run: w => TCUI.exportCsv(w, panel.title) });
-  tools.push({ label: "PDF", title: `Print "${panel.title}" or save it as PDF`, run: w => TCUI.printPanel(w, { title: panel.title, study: studyName(), user: me.user, asOf: asOfDate }) });
+  tools.push({ label: "PDF", title: `Print "${panel.title}" or save it as PDF`, run: w => TCUI.printPanel(w, { title: panel.title, study: studyName(), user: me.user, asOf: asOfDate() }) });
   return tools;
 }
 async function pinPanel(panel, b) {
@@ -923,7 +925,6 @@ async function poll() {
     const s = await (await fetch("/api/health")).json();
     const pill = $("#pill");
     ready = s.phase === "ready";
-    if (s.asOf) asOfDate = s.asOf;
     pill.className = "sdot " + (ready ? "ready" : s.phase === "error" ? "error" : "loading");
     const st = ready ? `Ready · ${s.subjects} subjects loaded` : s.phase === "loading" ? "Loading data" : s.phase;
     pill.title = st + (s.detail ? ` (${s.detail})` : ""); pill.setAttribute("aria-label", st);
@@ -1201,6 +1202,7 @@ async function loadHome() {
   document.getElementById("home-title").textContent = "Home · " + (study || "All studies");
   homeDisposers.forEach(f => f()); homeDisposers = [];
   box.innerHTML = `<div class="thinking">Loading your pins</div>`;
+  loadHomeFindings(my);
   let pins;
   try { pins = (await api("GET", "/api/pins?study=" + encodeURIComponent(key))).pins || []; }
   catch (e) { box.innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
@@ -1211,6 +1213,22 @@ async function loadHome() {
     box.append(el);
     drawPin(el, p, i, pins);
   });
+}
+// the selected study's findings (every rule result kept over time), above the pins
+async function loadHomeFindings(my) {
+  const el = document.getElementById("home-findings");
+  el.innerHTML = ""; el.hidden = !study || !hasSubjects();
+  if (el.hidden) return;
+  el.innerHTML = `<div class="tc-loading thinking">Loading the findings</div>`;
+  let panel;
+  try { panel = (await api("POST", "/api/ui/action", { name: "study_findings", context: { study } })).panel; }
+  catch (e) { if (my === homeLoad) el.innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
+  if (my !== homeLoad) return;
+  el.innerHTML = "";
+  const more = document.createElement("div"); more.className = "pin-more";
+  homeDisposers.push(TCUI.render(el, panel, a => pinAction(more, a), [
+    { label: "Refresh", title: "Load the findings again", run: () => loadHomeFindings(homeLoad) }, ...panelTools(panel, false)]));
+  el.append(more);
 }
 async function drawPin(el, p, i, pins) {
   el.innerHTML = `<div class="tc-loading thinking">Running ${esc(p.title)}</div>`;

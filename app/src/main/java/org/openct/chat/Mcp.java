@@ -183,7 +183,7 @@ final class Mcp {
     }
 
     static String instructions(Access.Principal p, String study) {
-        String s = Tools.INSTRUCTIONS + "\n- Today is " + App.AS_OF + " for all date logic.";
+        String s = Tools.INSTRUCTIONS + "\n- Today is " + App.today() + "; demo studies (synthetic data) are evaluated as of " + App.DEMO_AS_OF + ".";
         if (study != null) s += "\n- This connection's study is " + study + ": tools that take a `study` use it when you leave it out; pass another study ID to look elsewhere.";
         if (!p.unblinded()) s += "\n" + Access.BLINDED_NOTE;
         return s;
@@ -228,7 +228,7 @@ final class Mcp {
         Map<String, Object> args = params.path("arguments").isObject() ? M.convertValue(params.get("arguments"), Map.class) : new HashMap<>();
         if (study != null && scoped && (args.get("study") == null || String.valueOf(args.get("study")).isBlank())) args.put("study", study);
         long t0 = System.nanoTime();
-        Map<String, Object> result = Access.call(tenant.tools, name, args, p);
+        Map<String, Object> result = Access.call(tenant.toolsFor(args), name, args, p);
         String text = M.writeValueAsString(result);
         boolean isError = result.containsKey("error");
         App.log("mcp: " + p.user() + " (" + p.role() + ") " + name + " " + M.writeValueAsString(args) + " -> " + text.length() + " chars"

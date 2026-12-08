@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -83,11 +84,51 @@ final class Tenant {
     void start() throws Exception {
         open();
         ensureData();
-        tools = new Tools(db, App.AS_OF);
-        graph = new GraphView(db, App.AS_OF, tools);
+        tools = new Tools(db, App.today());
+        graph = new GraphView(db, this::asOf, tools);
         status.put("phase", "ready");
         status.put("detail", "");
         App.log("tenant " + id + " ready: " + status.get("subjects") + " subjects, " + studies().size() + " studies");
+        Findings.refreshQuietly(this, "startup");
+    }
+
+    // ------------------------------------------------------------------ dates
+    /** A demo study: loaded from the startup bundle when that is the demo (synthetic data). */
+    boolean isDemo(String studyId) {
+        if (studyId == null || !startupIsDemo()) return false;
+        for (var e : studies()) if (studyId.equals(e.get("studyId"))) return STARTUP_BUNDLE.equals(e.get("bundle"));
+        return false;
+    }
+
+    /** The date a study's rules and tools are evaluated as of: a fixed date (CT_AS_OF) for demo studies, today for live ones. */
+    LocalDate asOf(String studyId) { return isDemo(studyId) ? App.DEMO_AS_OF : App.today(); }
+
+    /**
+     * The tools as of the right date for one call: the study the arguments name (or the subject's study), else the
+     * study the tools pick when none is named (the first with subject data).
+     */
+    Tools toolsFor(Map<String, Object> args) { return tools.at(asOf(studyFor(args))); }
+
+    /** The study a tool call is about: as {@link #toolsFor}. Null only when the tenant has no study. */
+    String studyFor(Map<String, Object> args) {
+        String sid = null;
+        Object study = args == null ? null : args.get("study"), subject = args == null ? null : args.get("subject");
+        List<String> ids = studyIds();
+        if (study != null && !String.valueOf(study).isBlank()) {
+            String s = String.valueOf(study).trim();
+            for (String x : ids) if (x.equalsIgnoreCase(s)) sid = x;
+            if (sid == null) for (String x : ids) if (x.toLowerCase().contains(s.toLowerCase())) { sid = x; break; }
+        }
+        if (sid == null && subject != null && !String.valueOf(subject).isBlank()) {
+            String s = String.valueOf(subject).trim();
+            var r = db.read("MATCH (x:StudySubject) WHERE x.subjectKey = $s OR x.studyId + '|' + x.subjectKey = $s RETURN x.studyId AS id ORDER BY id LIMIT 1", Map.of("s", s));
+            if (!r.isEmpty()) sid = String.valueOf(r.get(0).get("id"));
+        }
+        if (sid == null) {
+            var r = db.read("MATCH (s:Study) RETURN s.studyId AS id ORDER BY EXISTS { MATCH (:StudySubject {studyId: s.studyId}) } DESC, s.studyId LIMIT 1", Map.of());
+            if (!r.isEmpty()) sid = String.valueOf(r.get(0).get("id"));
+        }
+        return sid;
     }
 
     long subjectCount() { return db.count("MATCH (s:StudySubject) RETURN count(s) AS n"); }
@@ -233,6 +274,7 @@ final class Tenant {
             saveStudies(before);   // nothing was wiped if the rebuild refused to start; put the record back
             throw ex;
         }
+        Findings.forget(this, removed);
         synchronized (files) {
             Map<String, Object> s = settings();
             Set<String> h = hiddenStudies();
@@ -287,7 +329,8 @@ final class Tenant {
             status.put("phase", "loading");
             status.put("detail", "deleting existing data");
             long deleted = 0, batch;
-            while ((batch = db.writeCount("MATCH (n) WITH n LIMIT 10000 DETACH DELETE n RETURN count(*) AS c")) > 0) deleted += batch;
+            // findings and their runs are the app's own records, not study data: they stay, and the next run re-links them
+            while ((batch = db.writeCount("MATCH (n) WHERE " + Findings.NOT_APP_OWNED + " WITH n LIMIT 10000 DETACH DELETE n RETURN count(*) AS c")) > 0) deleted += batch;
             App.log("tenant " + id + ": deleted " + deleted + " nodes");
             Set<String> done = new LinkedHashSet<>();
             if (withStartup) {
@@ -308,6 +351,7 @@ final class Tenant {
             status.put("subjects", subjectCount());
             status.put("phase", "ready");
             status.put("detail", "");
+            if (tools != null) Findings.refreshQuietly(this, "load");   // only studies still in the graph take part
         } catch (Exception e) {
             status.put("phase", db != null ? "ready" : "error");
             status.put("detail", "");

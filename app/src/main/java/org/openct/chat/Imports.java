@@ -262,6 +262,7 @@ final class Imports {
         } finally {
             t.loadLock.unlock();
         }
+        if (!replacing) Findings.refreshQuietly(t, "load");   // a rebuild runs them itself
         if (replacing) t.rebuild(false);   // a study's design changed: load everything again so nothing of the old one is left
         t.status.put("subjects", t.subjectCount());
         meta.put("loadedBundle", bundle);

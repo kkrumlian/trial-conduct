@@ -2,6 +2,7 @@ package org.openct.chat;
 
 import java.time.LocalDate;
 import java.util.*;
+import java.util.function.Function;
 
 /**
  * A subject's neighbourhood in the graph plus each finding as the exact path of nodes and relationships that
@@ -11,11 +12,18 @@ public final class GraphView {
     private final Db db;
     private final LocalDate asOf;
     private final Tools tools;
+    /** Each study's evaluation date (today for live studies, a fixed date for the demo); see {@link Tenant#asOf}. */
+    private final Function<String, LocalDate> asOfFor;
 
-    public GraphView(Db db, LocalDate asOf, Tools tools) {
+    public GraphView(Db db, Function<String, LocalDate> asOfFor, Tools tools) {
+        this(db, null, tools, asOfFor);
+    }
+
+    private GraphView(Db db, LocalDate asOf, Tools tools, Function<String, LocalDate> asOfFor) {
         this.db = db;
         this.asOf = asOf;
         this.tools = tools;
+        this.asOfFor = asOfFor;
     }
 
     private Map<String, Object> p(Object... kv) {
@@ -42,6 +50,12 @@ public final class GraphView {
         }
         if (sj.isEmpty()) return Map.of("error", "No subject '" + subject + "'" + (study != null ? " in " + study : "") + ".");
         Object sid = sj.get(0).get("sid"), k = sj.get(0).get("k");
+        LocalDate d = asOfFor.apply(String.valueOf(sid));
+        return new GraphView(db, d, tools.at(d), asOfFor).neighbourhood(sid, k);
+    }
+
+    /** The subject's neighbourhood and findings, as of this view's date. */
+    private Map<String, Object> neighbourhood(Object sid, Object k) {
         Map<String, Map<String, Object>> nodes = new LinkedHashMap<>(), rels = new LinkedHashMap<>();
         var params = p("sid", sid, "k", k);
         // the neighbourhood: site, arm, study and its protocol versions, consents, visits -> planned visits -> timing -> anchor, deviations
