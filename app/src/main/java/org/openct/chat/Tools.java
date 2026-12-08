@@ -28,7 +28,7 @@ public final class Tools {
             - Base every statement on tool results and cite the evidence they return (subject keys, visit OIDs, item OIDs, keys).
             - Study day 0 is the subject's anchor (baseline) visit; windows are in days relative to it.
             - If the data doesn't show something, say so; don't guess. Subjects are pseudonymous; never try to re-identify them.
-            - Dates are evaluated as of the server's as_of date, which every tool reports.""";
+            - Dates are evaluated as of each tool result's as_of date: today for live studies, a fixed date for demo studies.""";
 
     private static final ObjectMapper M = new ObjectMapper();
     private static final Pattern WRITE = Pattern.compile(
@@ -38,10 +38,19 @@ public final class Tools {
     private final String checksText;
 
     public Tools(Db db, LocalDate asOf) {
+        this(db, asOf, resource("/cypher/checks.cypher") + "\n" + resource("/cypher/checks-keys.cypher"));
+    }
+
+    private Tools(Db db, LocalDate asOf, String checksText) {
         this.db = db;
         this.asOf = asOf;
-        this.checksText = resource("/cypher/checks.cypher") + "\n" + resource("/cypher/checks-keys.cypher");
+        this.checksText = checksText;
     }
+
+    /** The same tools evaluated as of another date (each study has its own: see Tenant.asOf). */
+    public Tools at(LocalDate date) { return date == null || date.equals(asOf) ? this : new Tools(db, date, checksText); }
+
+    public LocalDate asOf() { return asOf; }
 
     private static String resource(String path) {
         try (InputStream in = Tools.class.getResourceAsStream(path)) {
@@ -129,7 +138,8 @@ public final class Tools {
                 "study", "string", "Study ID; omit for the first study", false, "site", "string", "Site ID; omit for all sites", false,
                 "lot", "string", "Lot number, e.g. LOT-DS50-1; omit for all lots", false);
         def(tools, "run_rule_checks", "Run the business rules (all, or one rule ID from describe_model) and return the problems found: a count per rule and up to `limit` examples each.",
-                "rule", "string", "Rule ID; omit for all rules", false, "limit", "integer", "Examples per rule (default 25)", false);
+                "rule", "string", "Rule ID; omit for all rules", false, "study", "string", "Study ID; omit for all studies", false,
+                "limit", "integer", "Examples per rule (default 25)", false);
         def(tools, "read_query", "Run a read-only Cypher query (no writes; the transaction is always rolled back) and return up to `limit` rows. Use $asOf for today's evaluation date. Call describe_model first.",
                 "cypher", "string", "A read-only Cypher query", true, "limit", "integer", "Maximum rows (default 200)", false);
         return tools;
@@ -164,7 +174,7 @@ public final class Tools {
                 case "deviation_log" -> deviationLog(s(a, "study"), s(a, "site"));
                 case "subject_dosing" -> subjectDosing(s(a, "subject"));
                 case "drug_accountability" -> drugAccountability(s(a, "study"), s(a, "site"), s(a, "lot"));
-                case "run_rule_checks" -> runRuleChecks(s(a, "rule"), n(a, "limit", 25));
+                case "run_rule_checks" -> runRuleChecks(s(a, "rule"), s(a, "study"), n(a, "limit", 25));
                 case "read_query" -> readQuery(s(a, "cypher"), n(a, "limit", 200));
                 default -> err("Unknown tool " + name);
             };
@@ -531,28 +541,86 @@ public final class Tools {
     }
 
     // ------------------------------------------------------------------ rules and free queries
-    Map<String, Object> runRuleChecks(String rule, long limit) {
-        Map<String, Object> out = new LinkedHashMap<>();
-        List<String> clean = new ArrayList<>();
+    /** One row of a rule check: the problem (rule + focus) and the keys of the other records the rule matched. */
+    record Hit(String rule, String severity, String focus, String detail, List<String> evidence) { }
+
+    /** Runs every rule (or one) as of this Tools' date and returns every row, in a stable order. Null if the rule is unknown. */
+    List<Hit> ruleHits(String rule) {
+        List<Hit> out = new ArrayList<>();
+        boolean known = false;
         for (String c : checksText.split(";\\s*\\n")) {
             if (!c.contains("MATCH")) continue;
             Matcher m = Pattern.compile("'([a-z0-9-]+)' AS rule").matcher(c);
             String rid = m.find() ? m.group(1) : "?";
             if (rule != null && !rid.equals(rule)) continue;
-            var rows = q(c.strip());
-            if (rows.isEmpty()) { clean.add(rid); continue; }
-            LinkedHashSet<Map<String, Object>> ex = new LinkedHashSet<>();
-            List<Map<String, Object>> sorted = new ArrayList<>(rows);   // examples in a stable order, whatever order the database returns
-            sorted.sort(Comparator.comparing((Map<String, Object> r) -> String.valueOf(new ArrayList<>(r.values()).get(2)))
-                    .thenComparing(r -> String.valueOf(new ArrayList<>(r.values()).size() > 3 ? new ArrayList<>(r.values()).get(3) : "")));
-            for (var r : sorted) {
-                List<Object> vals = new ArrayList<>(r.values());
-                ex.add(obj("focus", vals.size() > 2 ? vals.get(2) : null, "detail", vals.size() > 3 ? vals.get(3) : null));
+            known = true;
+            for (var r : q(c.strip())) {
+                List<Object> vals = new ArrayList<>(r.values());   // by name, with the column order as a fallback
+                Object focus = r.containsKey("focus") ? r.get("focus") : vals.size() > 2 ? vals.get(2) : null;
+                Object detail = r.containsKey("detail") ? r.get("detail") : vals.size() > 3 ? vals.get(3) : null;
+                List<String> ev = new ArrayList<>();
+                if (r.get("evidence") instanceof Collection<?> e) for (Object x : e) if (x != null) ev.add(String.valueOf(x));
+                out.add(new Hit(rid, String.valueOf(r.get("severity")), focus == null ? null : String.valueOf(focus),
+                        detail == null ? null : String.valueOf(detail), ev));
             }
-            out.put(rid, obj("severity", rows.get(0).get("severity"), "count", rows.size(), "examples", ex.stream().limit(limit).toList()));
         }
-        if (rule != null && out.isEmpty() && clean.isEmpty()) return err("Unknown rule '" + rule + "'. See describe_model().");
-        return obj("as_of", asOf.toString(), "problems", out, "rulesWithNoProblems", clean);
+        if (rule != null && !known) return null;
+        out.sort(Comparator.comparing(Hit::rule).thenComparing(h -> String.valueOf(h.focus())).thenComparing(h -> String.valueOf(h.detail())));
+        return out;
+    }
+
+    private static volatile Map<String, String> titles;
+
+    /** Each rule's title, from the comment line above it in checks.cypher. */
+    static Map<String, String> ruleTitles() {
+        if (titles == null) {
+            Map<String, String> m = new LinkedHashMap<>();
+            Matcher x = Pattern.compile("^// ([a-z0-9-]+): (.*)$", Pattern.MULTILINE).matcher(resource("/cypher/checks.cypher"));
+            while (x.find()) m.put(x.group(1), x.group(2));
+            m.put("missing-business-key", "Record with no complete business key");
+            titles = m;
+        }
+        return titles;
+    }
+
+    /** The study IDs in the graph. */
+    List<String> studyIds() {
+        List<String> out = new ArrayList<>();
+        for (var r : q("MATCH (s:Study) RETURN s.studyId AS id ORDER BY id")) out.add(String.valueOf(r.get("id")));
+        return out;
+    }
+
+    Map<String, Object> runRuleChecks(String rule, String study, long limit) {
+        String sid = null;
+        if (study != null) {
+            var st = resolveStudy(study);
+            if (st == null) return err("No study matches '" + study + "'.");
+            sid = String.valueOf(st.get("studyId"));
+        }
+        List<Hit> hits = ruleHits(rule);
+        if (hits == null) return err("Unknown rule '" + rule + "'. See describe_model().");
+        List<String> studies = studyIds();
+        Map<String, List<Hit>> byRule = new LinkedHashMap<>();
+        for (String c : checksText.split(";\\s*\\n")) {   // every rule, in file order, so clean rules are listed too
+            Matcher m = Pattern.compile("'([a-z0-9-]+)' AS rule").matcher(c);
+            if (c.contains("MATCH") && m.find() && (rule == null || m.group(1).equals(rule))) byRule.put(m.group(1), new ArrayList<>());
+        }
+        for (Hit h : hits)
+            if (sid == null || sid.equals(Findings.studyOf(h.focus(), h.evidence(), studies))) byRule.get(h.rule()).add(h);
+        Map<String, Object> out = new LinkedHashMap<>();
+        List<String> clean = new ArrayList<>();
+        for (var e : byRule.entrySet()) {
+            // one problem per focus and detail (a rule can match the same problem through several records)
+            LinkedHashSet<Map<String, Object>> ex = new LinkedHashSet<>();
+            for (Hit h : e.getValue()) ex.add(obj("focus", h.focus(), "detail", h.detail()));
+            if (ex.isEmpty()) { clean.add(e.getKey()); continue; }
+            out.put(e.getKey(), obj("severity", e.getValue().get(0).severity(), "count", ex.size(), "examples", ex.stream().limit(limit).toList()));
+        }
+        Map<String, Object> res = obj("as_of", asOf.toString());
+        if (sid != null) res.put("study", sid);
+        res.put("problems", out);
+        res.put("rulesWithNoProblems", clean);
+        return res;
     }
 
     Map<String, Object> readQuery(String cypher, long limit) {

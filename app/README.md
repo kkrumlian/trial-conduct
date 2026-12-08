@@ -67,7 +67,9 @@ OPENAI_API_KEY=sk-... APP_PASSWORD=change-me java -jar target/open-ct-chat.jar  
 | `TENANTS` | (none) | hosted installs: more tenants besides `default`, comma separated, each `id` or `id:Display name` (see [Tenants](#tenants)) |
 | `TENANT_NAME` | `Default` | the default tenant's display name |
 | `MCP_*`, `PUBLIC_URL`, `CT_STUDY` | | the MCP endpoint, its sign-in and default study: see [MCP.md](MCP.md#settings) |
-| `CT_AS_OF` | `2026-11-27` | "today" for overdue visits and query age (the synthetic data's date) |
+| `CT_AS_OF` | `2026-11-27` | the date demo studies are evaluated as of (the synthetic data's "today"); live studies always use today (see [Findings](#findings)) |
+| `CT_TIMEZONE` | the server's zone | the time zone of "today" for live studies and of the daily findings run (00:05), e.g. `America/New_York` |
+| `CT_TODAY` | (none) | tests only: pretend today is this date for live studies |
 | `DATA_DIR` | `./data` (`/data` in Docker) | the embedded database (`graph/`), the OAuth signing key and, if you put it there, the users file |
 | `GRAPH_MODE` | `embedded` | `embedded`: ArcadeDB inside the app, in `DATA_DIR/graph`; `remote`: an ArcadeDB server over Bolt (below) |
 | `ARCADEDB_URI` | `bolt://localhost:7687` | remote mode: the server's Bolt address (host and port) |
@@ -120,6 +122,33 @@ of the UI and the page draws it with its own registered components.
   deviations and visits due panels for one site have a "Prepare a visit" button too.
 - Turn it off with `A2UI_ENABLED=false`. The renderer bundle `static/vendor/a2ui/a2ui.min.js` is built from
   `vendor-src/a2ui` (`./build.sh`, needs Node) and committed like the other vendored libraries; the app has no JS build.
+
+## Findings
+
+Every rule result is kept as a finding, so a problem has a history instead of being worked out again on each question.
+A finding is one rule about one record (its focus): the same problem found again is the same finding. Each has a
+status (`open`, `actioned`, `resolved`, `dismissed`), a severity, the rule's detail, when it was first and last seen,
+and links in the graph to the record it is about (`ABOUT`) and to the other records the rule matched (`EVIDENCE`,
+from the evidence keys each rule in `core/rules/rules.yaml` returns).
+
+The rules run, and their results are compared with the stored findings, when the app starts, after a study is loaded
+or the database rebuilt, every day at 00:05 (`CT_TIMEZONE`), and when an admin calls `POST /api/findings/refresh`.
+A result not seen before opens a finding, a stored one no longer found is resolved, and a resolved one found again is
+reopened. Each run is recorded per study (`FindingRun`: when, as of which date, what triggered it, how many opened,
+reopened and resolved). Findings and runs are the app's own records: loading a bundle never touches them, a rebuild
+keeps them, and deleting a study deletes its findings. Actioned and dismissed come with the actions on findings
+(raise a query, flag a deviation, dismiss), which are not built yet; issues sent to the EDC will hang off a finding.
+
+**Dates.** Live studies are evaluated as of today, so the daily run picks up what the calendar alone changes (a query
+open more than 30 days, a visit window that closed, an SAE not reported in time). Demo studies keep the fixed date
+`CT_AS_OF`, so their findings don't drift. Every tool result says which date it used (`as_of`), and the assistant is
+told each study's date.
+
+**Where to see them.** A study's Home tab opens with its findings panel: open, open violations, new and resolved by the
+last run (each card filters the table), and every finding with its status, rule, subject, record and dates; a row with
+a subject opens it. The study overview panel has a Findings button, and in chat "what's new since yesterday?" shows
+the same panel. `GET /api/findings?study=X` returns them as JSON. Blinded users see the rules that would unblind
+(arm, product or planned dose) without their detail or evidence, as in `run_rule_checks`.
 
 ## Demo study
 

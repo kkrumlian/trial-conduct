@@ -39,6 +39,7 @@ final class Views {
         VIEWS.put("adverse_events", "adverse_events");
         VIEWS.put("study_overview", "study_overview");
         VIEWS.put("visit_prep", "visits_due");   // composite: also PREP_TOOLS and a fixed open-queries query
+        VIEWS.put("findings", "run_rule_checks");   // the stored findings (Findings.java), from the same rules
         for (String tool : VIEWS.values())
             if (Access.UNBLINDING_TOOLS.contains(tool)) throw new IllegalStateException("view tool " + tool + " unblinds");
         for (String tool : PREP_TOOLS)
@@ -65,7 +66,8 @@ final class Views {
             "site_deviations", "deviations",
             "site_visits_due", "visits_due",
             "subject_adverse_events", "adverse_events",
-            "site_visit_prep", "visit_prep");
+            "site_visit_prep", "visit_prep",
+            "study_findings", "findings");
 
     /** Arguments an action may carry; anything else in its context is dropped. */
     static final Set<String> ACTION_ARGS = Set.of("subject", "study", "site");
@@ -81,6 +83,8 @@ final class Views {
                 subject's visit timeline, with buttons to drill in (open a subject, a site's deviations). Use it when the answer is a list \
                 (deviations, visits due, adverse events, sites) or one subject's history. It returns the same data as the matching tool \
                 (subject_timeline, deviation_log, site_scorecard, visits_due, adverse_events, study_overview), so don't call that tool too. \
+                findings is the study's findings list: every rule result kept over time (open, new since the last run, resolved), \
+                for "what's open", "what's new", "what changed since yesterday". \
                 visit_prep is a monitoring visit prep pack for one site ("prepare my S01 visit"): a checklist the user ticks off of overdue \
                 and due visits, open deviations, adverse events and late safety reports, open queries and data quality gaps. \
                 The user sees the panel under your answer: keep the text short (the headline and the evidence that matters) and don't \
@@ -88,7 +92,7 @@ final class Views {
         ObjectNode schema = fn.putObject("parameters").put("type", "object");
         ObjectNode props = schema.putObject("properties");
         ObjectNode view = props.putObject("view").put("type", "string").put("description",
-                "subject_timeline (needs subject), deviations, site_scorecard, visits_due, adverse_events, study_overview, visit_prep (needs site)");
+                "subject_timeline (needs subject), deviations, site_scorecard, visits_due, adverse_events, study_overview, visit_prep (needs site), findings");
         ArrayNode e = view.putArray("enum");
         VIEWS.keySet().forEach(e::add);
         props.putObject("subject").put("type", "string").put("description", "Subject key, e.g. S01-1011 (subject_timeline; optional for adverse_events)");
@@ -119,7 +123,8 @@ final class Views {
         if (view.equals("subject_timeline") && a.get("subject") == null)
             return new Panel(Map.of("error", "subject_timeline needs a subject key"), null, null);
         if (view.equals("visit_prep")) return visitPrep(t, who, a);
-        Map<String, Object> result = Access.call(t.tools, tool, a, who);
+        if (view.equals("findings")) return findings(t, who, a);
+        Map<String, Object> result = Access.call(t.toolsFor(a), tool, a, who);
         if (result.containsKey("error")) return new Panel(result, null, null);
         JsonNode r = App.M.valueToTree(result);
         if (!who.unblinded()) r = scrub(r);
@@ -279,8 +284,67 @@ final class Views {
                 col("randomized", "Randomized", "number"), col("screenFailed", "Screen failed", "number")),
                 "site_visits_due", List.of("site"), "Click a site to see its visits due.");
         b.data.put("study", sid);
-        b.root(b.heading(sid + (st.path("title").isTextual() ? " · " + st.path("title").asText() : "")), b.row("metrics", cards), "table");
+        b.root(b.heading(sid + (st.path("title").isTextual() ? " · " + st.path("title").asText() : "")), b.row("metrics", cards), "table",
+                b.row("actions", List.of(b.button("b_find", "Findings", "study_findings", Map.of("study", sid), false))));
         return "Overview " + sid;
+    }
+
+    // ------------------------------------------------------------------ findings
+    private static final List<String> STATUS_ORDER = List.of("open", "actioned", "dismissed", "resolved");
+
+    /** The study's stored findings (Findings.java): metric cards for open, new and just resolved, and every finding in a table. */
+    @SuppressWarnings("unchecked")
+    static Panel findings(Tenant t, Access.Principal who, Map<String, Object> a) {
+        String sid = t.studyFor(a);
+        if (sid == null) return new Panel(Map.of("error", "No study in this tenant."), null, null);
+        if (a.get("study") != null && !sid.equalsIgnoreCase(String.valueOf(a.get("study"))) && !sid.toLowerCase().contains(String.valueOf(a.get("study")).toLowerCase()))
+            return new Panel(Map.of("error", "No study matches '" + a.get("study") + "'."), null, null);
+        Map<String, Object> res = Findings.list(t, sid, who);
+        List<Map<String, Object>> rows = new ArrayList<>((List<Map<String, Object>>) res.get("findings"));
+        rows.sort(Comparator.comparing((Map<String, Object> r) -> STATUS_ORDER.indexOf(String.valueOf(r.get("status"))))
+                .thenComparing(r -> "Violation".equals(r.get("severity")) ? 0 : 1)
+                .thenComparing(r -> String.valueOf(r.get("lastSeenOn")), Comparator.reverseOrder())
+                .thenComparing(r -> String.valueOf(r.get("rule"))).thenComparing(r -> String.valueOf(r.get("focus"))));
+        Map<String, Object> run = (Map<String, Object>) res.get("lastRun");
+        long open = 0, viol = 0, fresh = 0, resolved = 0;
+        for (var r : rows) {
+            boolean o = "open".equals(r.get("status"));
+            if (o) open++;
+            if (o && "Violation".equals(r.get("severity"))) viol++;
+            if (Boolean.TRUE.equals(r.get("new"))) fresh++;
+            if (Boolean.TRUE.equals(r.get("justResolved"))) resolved++;
+            r.put("openViolation", o && "Violation".equals(r.get("severity")));
+        }
+        String surface = newSurfaceId("findings");
+        Builder b = new Builder(surface);
+        b.data.set("rows", App.M.valueToTree(rows));
+        b.data.put("study", sid);
+        String when = run == null ? "not run yet" : "last run " + String.valueOf(run.get("ranAt")).replace('T', ' ').replaceAll("\\.\\d+Z$", " UTC")
+                + " (" + run.get("trigger") + "), as of " + run.get("asOf");
+        String metrics = b.row("metrics", List.of(
+                b.metric("m_open", "Open", open, "not yet resolved", open > 0 ? "warn" : "ok", eq("status", "open")),
+                b.metric("m_viol", "Open violations", viol, "severity Violation", viol > 0 ? "err" : "ok", eq("openViolation", true)),
+                b.metric("m_new", "New", fresh, "opened by the last run", fresh > 0 ? "warn" : "ok", eq("new", true)),
+                b.metric("m_res", "Resolved", resolved, "by the last run", "ok", eq("justResolved", true)),
+                b.metric("m_all", "All findings", rows.size(), "every status", "neutral", all())));
+        b.table("table", null, List.of(
+                col("status", "Status", "status"), col("severity", "Severity", "code"), col("title", "Rule", "text"),
+                col("subject", "Subject", "subject"), col("focus", "About", "key"), col("detail", "Detail", "long"),
+                col("firstSeenOn", "First seen", "date"), col("lastSeenOn", "Last seen", "date"), col("resolvedOn", "Resolved", "date"),
+                col("daysOpen", "Days", "number"), col("evidence", "Evidence", "long")),
+                "open_subject", List.of("subject"), "Rules " + when + ". Click a row with a subject to open it.");
+        b.root(b.heading("Findings · " + sid), metrics, "table");
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("as_of", res.get("as_of"));
+        result.put("study", sid);
+        result.put("lastRun", run);
+        result.put("byStatus", res.get("byStatus"));
+        result.put("new", fresh);
+        result.put("resolvedByLastRun", resolved);
+        result.put("openFindings", rows.stream().filter(r -> "open".equals(r.get("status"))).limit(60)
+                .map(r -> Map.of("rule", r.get("rule"), "severity", r.get("severity"), "focus", r.get("focus"), "detail", String.valueOf(r.get("detail")),
+                        "firstSeenOn", String.valueOf(r.get("firstSeenOn")), "new", r.get("new"))).toList());
+        return new Panel(result, b.messages(), "Findings " + sid, "findings", Map.of("study", sid));
     }
 
     // ------------------------------------------------------------------ monitoring visit prep pack
@@ -304,23 +368,24 @@ final class Views {
         Map<String, Object> q = new HashMap<>();
         q.put("site", site);
         if (a.get("study") != null) q.put("study", a.get("study"));
-        Map<String, Object> devR = Access.call(t.tools, "deviation_log", q, who);
+        Map<String, Object> devR = Access.call(t.toolsFor(q), "deviation_log", q, who);
         if (devR.containsKey("error")) return new Panel(devR, null, null);
         String sid = String.valueOf(devR.get("study"));
+        Tools tools = t.tools.at(t.asOf(sid));
         q.put("study", sid);
         JsonNode score = null;
-        Map<String, Object> scoreR = Access.call(t.tools, "site_scorecard", Map.of("study", sid), who);
+        Map<String, Object> scoreR = Access.call(tools, "site_scorecard", Map.of("study", sid), who);
         for (JsonNode x : App.M.valueToTree(scoreR).path("sites")) if (site.equalsIgnoreCase(x.path("site").asText())) score = x;
         if (score == null) return new Panel(Map.of("error", "No site " + site + " with subjects in " + sid + "."), null, null);
         site = score.path("site").asText();
         q.put("site", site);
         Map<String, Object> dueArgs = new HashMap<>(q);
         dueArgs.put("days_ahead", a.getOrDefault("days_ahead", 14L));
-        JsonNode due = tree(Access.call(t.tools, "visits_due", dueArgs, who), who);
+        JsonNode due = tree(Access.call(tools, "visits_due", dueArgs, who), who);
         JsonNode dev = tree(devR, who);
-        JsonNode aes = tree(Access.call(t.tools, "adverse_events", q, who), who);
-        JsonNode saf = tree(Access.call(t.tools, "safety_reporting_status", q, who), who);
-        JsonNode queries = App.M.valueToTree(t.db.read(OPEN_QUERIES, Map.of("sid", sid, "site", site, "asOf", App.AS_OF)));
+        JsonNode aes = tree(Access.call(tools, "adverse_events", q, who), who);
+        JsonNode saf = tree(Access.call(tools, "safety_reporting_status", q, who), who);
+        JsonNode queries = App.M.valueToTree(t.db.read(OPEN_QUERIES, Map.of("sid", sid, "site", site, "asOf", tools.asOf())));
 
         ArrayNode sections = App.M.createArrayNode();
         Map<String, Object> summary = new LinkedHashMap<>();
@@ -386,7 +451,7 @@ final class Views {
                 b.metric("m_dq", "Data quality", s5.size(), "gaps to check", s5.size() > 0 ? "warn" : "ok", eq("section", "quality"))));
         final String siteF = site;
         b.custom("checklist", "Checklist", o -> {
-            o.put("study", sid).put("site", siteF).put("asOf", App.AS_OF.toString());
+            o.put("study", sid).put("site", siteF).put("asOf", tools.asOf().toString());
             o.set("sections", path("/sections"));
             o.set("done", path("/done"));
             o.putObject("itemAction").put("name", "open_subject").put("study", sid);
@@ -396,7 +461,7 @@ final class Views {
                 b.button("b_due", "Visits due at " + site, "site_visits_due", Map.of("site", site, "study", sid), false)));
         b.root(b.heading("Monitoring visit prep · " + site + " · " + sid), metrics, "checklist", buttons);
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("as_of", App.AS_OF.toString());
+        result.put("as_of", tools.asOf().toString());
         result.put("study", sid);
         result.put("site", site);
         result.put("itemsBySection", summary);

@@ -22,6 +22,7 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.concurrent.Executors;
 
@@ -54,7 +55,13 @@ public final class App {
     static final String OPENAI_KEY = env("OPENAI_API_KEY", "");
     static final String OPENAI_BASE = env("OPENAI_BASE_URL", "https://api.openai.com/v1").replaceAll("/+$", "");
     static final String MODEL = env("OPENAI_MODEL", "gpt-4.1");
-    static final LocalDate AS_OF = LocalDate.parse(env("CT_AS_OF", "2026-11-27"));
+    // dates: live studies are evaluated as of today in CT_TIMEZONE; demo studies (synthetic data) as of the fixed CT_AS_OF
+    static final LocalDate DEMO_AS_OF = LocalDate.parse(env("CT_AS_OF", "2026-11-27"));
+    static final ZoneId ZONE = env("CT_TIMEZONE", "").isBlank() ? ZoneId.systemDefault() : ZoneId.of(env("CT_TIMEZONE", ""));
+    private static final String FIXED_TODAY = env("CT_TODAY", "");   // tests only: pretend today is this date for live studies
+
+    /** Today in the install's time zone (CT_TODAY overrides it, for tests). */
+    static LocalDate today() { return FIXED_TODAY.isBlank() ? LocalDate.now(ZONE) : LocalDate.parse(FIXED_TODAY); }
     static final boolean CHAT = !OPENAI_KEY.isBlank();                 // the chat page needs an OpenAI key; MCP doesn't
     static final boolean MCP = Boolean.parseBoolean(env("MCP_ENABLED", "true"));
     static final int MAX_ROUNDS = Integer.parseInt(env("MAX_TOOL_ROUNDS", "8"));
@@ -70,7 +77,7 @@ public final class App {
     public static void main(String[] args) throws Exception {
         status.put("tools", List.of());
         status.put("model", MODEL);
-        status.put("asOf", AS_OF.toString());
+        status.put("asOf", Map.of("live", "today (" + ZONE + ")", "demo", DEMO_AS_OF.toString()));
         status.put("chat", CHAT);
         status.put("mcp", MCP);
         status.put("tenants", Tenant.ALL.size());
@@ -111,6 +118,7 @@ public final class App {
         server.createContext("/api/ui/action", Views::action);
         server.createContext("/api/pins", Workspace::handlePins);
         server.createContext("/api/prep", Workspace::handlePrep);
+        server.createContext("/api/findings", Findings::handle);
         server.createContext("/api/subjects", ex -> {
             Access.Principal p = principal(ex);
             if (p == null) return;
@@ -138,12 +146,13 @@ public final class App {
                 Tenant t = Tenant.of(p);
                 if (!t.ready()) { json(ex, 503, Map.of("error", "not ready")); return; }
                 JsonNode b = M.readTree(ex.getRequestBody());
-                json(ex, 200, Access.call(t.tools, b.path("name").asText(), M.convertValue(b.path("args"), Map.class), p));
+                Map<String, Object> targs = M.convertValue(b.path("args"), Map.class);
+                json(ex, 200, Access.call(t.toolsFor(targs), b.path("name").asText(), targs, p));
             });
             log("tool test endpoint enabled at /api/tool-test");
         }
         server.start();
-        log("Trial Conduct chat listening on :" + PORT + " (model " + MODEL + ", as of " + AS_OF + ")");
+        log("Trial Conduct chat listening on :" + PORT + " (model " + MODEL + "; live studies as of today " + today() + " " + ZONE + ", demo studies as of " + DEMO_AS_OF + ")");
         Runtime.getRuntime().addShutdownHook(new Thread(() -> { server.stop(0); Tenant.ALL.values().forEach(Tenant::close); }));
 
         checkSettings();
@@ -160,6 +169,7 @@ public final class App {
                 e.printStackTrace();
             }
         }
+        Findings.startDaily();
         Tenant d = Tenant.defaultTenant();
         log("ready: " + d.status.get("subjects") + " subjects in the default tenant, tools " + status.get("tools"));
     }
@@ -328,6 +338,7 @@ public final class App {
             m.put("importId", e == null ? null : e.get("uploadId"));
             m.put("addedAt", e == null ? null : e.get("addedAt"));
             m.put("demo", e != null && Tenant.STARTUP_BUNDLE.equals(e.get("bundle")) && Tenant.startupIsDemo());
+            m.put("asOf", t.asOf(String.valueOf(r.get("studyId"))).toString());
             m.put("hidden", hidden.contains(String.valueOf(r.get("studyId"))));
             m.put("canDelete", e != null && e.get("bundle") != null && t.mayWipe());
             out.add(m);
@@ -484,7 +495,8 @@ public final class App {
         for (var s : studyList(t)) {
             if (Boolean.TRUE.equals(s.get("hidden")) && !s.get("studyId").equals(study)) continue;   // hidden: not offered to the assistant
             if (s.get("studyId").equals(study) && ((Number) s.get("subjects")).longValue() == 0) designOnly = true;
-            studies.append("\n  - ").append(s.get("studyId")).append(": ").append(s.get("title")).append(Boolean.TRUE.equals(s.get("demo")) ? " [demo study, synthetic data]" : "").append(" (")
+            studies.append("\n  - ").append(s.get("studyId")).append(": ").append(s.get("title")).append(Boolean.TRUE.equals(s.get("demo")) ? " [demo study, synthetic data]" : "")
+                    .append(" [dates as of ").append(t.asOf(String.valueOf(s.get("studyId")))).append("] (")
                     .append(((Number) s.get("subjects")).longValue() == 0 ? "design only, no subject data" : s.get("subjects") + " subjects at " + s.get("sites") + " sites")
                     .append(s.get("source") != null ? ", from " + s.get("source") : "").append(")");
         }
@@ -502,16 +514,17 @@ public final class App {
                 You are the assistant inside "Trial Conduct chat", used by clinical operations and data management staff.
                 - Answer with tool results only. Cite evidence inline: subject keys (e.g. S01-1011), visit OIDs (SE.W12), item OIDs, record keys.
                 - Prefer a short direct answer first, then a compact table or bullet list of the evidence. Use Markdown.
-                - Today is %s for all date logic (visits due, overdue, query age).
+                - Date logic (visits due, overdue, query age) uses each study's as-of date, listed with the studies below and reported as as_of by every tool: today (%s) for live studies, a fixed date for demo studies.
                 - If a question is outside the data (billing is not modelled), say so plainly.
                 - Studies in the graph:%s
-                - Scope: %s""".formatted(AS_OF, studies, scope) + (UI ? "\n" + UI_NOTE : "") + (who.unblinded() ? "" : "\n" + Access.BLINDED_NOTE);
+                - Scope: %s""".formatted(today(), studies, scope) + (UI ? "\n" + UI_NOTE : "") + (who.unblinded() ? "" : "\n" + Access.BLINDED_NOTE);
     }
 
     static final String UI_NOTE = """
             - When the answer is a list of deviations, visits due, adverse events or sites, a study's overview, or one subject's history,
               call show_view so the user gets an interactive panel (sortable table, metric cards, timeline) with drill-down buttons.
               When the user asks to prepare a monitoring visit to a site ("prepare my S01 visit"), call show_view with view visit_prep and the site.
+              For what is open, new or resolved over time ("what's new since yesterday", "open findings"), call show_view with view findings.
               Then answer in a few sentences with the key evidence; don't repeat the panel's table in Markdown.""";
 
     /** Tools whose definition has a `study` parameter: the selected study is filled in when the model leaves it out. */
@@ -612,7 +625,7 @@ public final class App {
                                 result.put("display", "The user now sees this as an interactive panel (" + panel.title()
                                         + ") under your answer. Keep your text short: the headline and the evidence that matters; don't repeat the table.");
                             }
-                        } else result = Access.call(t.tools, name, args, who);
+                        } else result = Access.call(t.toolsFor(args), name, args, who);
                         String text = M.writerWithDefaultPrettyPrinter().writeValueAsString(result);
                         boolean isError = result.containsKey("error");
                         send(out, "tool_result", Map.of("id", id, "name", name, "isError", isError, "chars", text.length(),

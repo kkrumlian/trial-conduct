@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- **Findings.** Rule results are now kept as findings (one per rule and record, linked to the record and the evidence
+  the rule matched) with a status and a history: opened, last seen, resolved, reopened. The rules run at startup, after
+  each load, every day at 00:05 and on demand, and each run compares its results with the stored findings. Each
+  study's Home tab opens with a findings panel (open, open violations, new, resolved). Rules in core now return their
+  evidence keys. See [app/README.md](app/README.md#findings).
+- **Live dates.** Live studies are evaluated as of today (`CT_TIMEZONE`); only the demo studies keep the fixed date
+  `CT_AS_OF`. `run_rule_checks` takes a `study`.
 - **Workflow on panels.** Four additions to the A2UI panels. *Drill-down*: a metric card filters the table under it.
   *Export*: CSV (the table as shown) and PDF (the panel printed alone, with a report header) on every panel, built
   from what the server gave this user, so blinded exports carry no treatment data. *Home*: pin a panel to the study's

@@ -94,9 +94,10 @@
       return { title: p.title, columns: cols, rows: this.shownRows(p).map(r => cols.map(c => c.type === "subject" || c.type === "key" ? short(r[c.key]) : r[c.key])),
         note: [this.drill ? "Showing: " + this.drill.label : "", this.filter.trim() ? `Filter: "${this.filter.trim()}"` : ""].filter(Boolean).join(" · ") };
     }
+    canOpen(p, row) { return !!p.rowAction && p.rowAction.keys.every(k => !blank(row[k])); }   // a row without the keys does nothing
     sortBy(k) { if (this.sortKey === k) this.sortDir = -this.sortDir; else { this.sortKey = k; this.sortDir = 1; } }
     open(p, row) {
-      const ra = p.rowAction; if (!ra) return;
+      const ra = p.rowAction; if (!ra || !this.canOpen(p, row)) return;
       const context = {}; for (const k of ra.keys) if (!blank(row[k])) context[k] = String(row[k]);
       if (ra.study && !context.study) context.study = ra.study;
       this.context.dispatchAction({ event: { name: ra.name, context } });
@@ -110,7 +111,7 @@
         case "flagbool": return v === true ? html`<span class="tc-chip err">serious</span>` : html`<span class="tc-dim">no</span>`;
         case "code": return html`<span class="tc-code">${pretty(v)}</span>`;
         case "subject": return html`<span class="tc-subj">${short(v)}</span>`;
-        case "status": return html`<span class="tc-chip ${v === "overdue" ? "err" : v === "due now" ? "warn" : ""}">${v}</span>`;
+        case "status": return html`<span class="tc-chip ${v === "overdue" ? "err" : v === "due now" || v === "open" ? "warn" : v === "resolved" ? "ok" : ""}">${v}</span>`;
         case "key": return html`<span class="tc-key" title=${v}>${short(v)}</span>`;
         case "long": return html`<span class="tc-long" title=${v}>${v}</span>`;
         default: return typeof v === "object" ? JSON.stringify(v) : String(v);
@@ -129,7 +130,7 @@
           ${p.note ? html`<span class="tc-dim">${p.note}</span>` : nothing}</div>
         <div class="tc-scroll"><table><thead><tr>${cols.map(c => html`<th aria-sort=${this.sortKey === c.key ? (this.sortDir > 0 ? "ascending" : "descending") : "none"}>
             <button type="button" @click=${() => this.sortBy(c.key)}>${c.label}${this.sortKey === c.key ? (this.sortDir > 0 ? " ▲" : " ▼") : ""}</button></th>`)}</tr></thead>
-          <tbody>${shown.map(r => html`<tr class=${p.rowAction ? "tc-click" : ""} tabindex=${p.rowAction ? "0" : "-1"}
+          <tbody>${shown.map(r => html`<tr class=${this.canOpen(p, r) ? "tc-click" : ""} tabindex=${this.canOpen(p, r) ? "0" : "-1"}
               @click=${() => this.open(p, r)} @keydown=${e => { if (e.key === "Enter") this.open(p, r); }}>
               ${cols.map(c => html`<td class=${"t-" + (c.type || "text")}>${this.cell(c, r[c.key])}</td>`)}</tr>`)}
             ${shown.length ? nothing : html`<tr><td colspan=${cols.length} class="tc-dim">${total ? "No rows match." : "Nothing to show."}</td></tr>`}</tbody></table></div>
