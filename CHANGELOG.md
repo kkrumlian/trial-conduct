@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- **Workflow on panels.** Four additions to the A2UI panels. *Drill-down*: a metric card filters the table under it.
+  *Export*: CSV (the table as shown) and PDF (the panel printed alone, with a report header) on every panel, built
+  from what the server gave this user, so blinded exports carry no treatment data. *Home*: pin a panel to the study's
+  new Home tab; the pin keeps the query, not the data, and runs again as the viewer each time Home opens; pins can be
+  reordered and removed. *Monitoring visit prep*: "Prepare my S01 visit" builds a checklist for the site (visits
+  overdue or due, open deviations, AEs and late SAE reports, open queries, data quality gaps) whose ticks are saved
+  per user, study and site. See [app/README.md](app/README.md#answers-as-panels-a2ui).
 - **Answers as panels (A2UI pilot).** Chat answers about deviations, visits due, adverse events, sites, a study's
   overview or one subject's history now come with an interactive panel under the text: metric cards, a sortable,
   filterable table, or the subject's timeline (visits with window checks, AEs, deviations, queries, visits due).

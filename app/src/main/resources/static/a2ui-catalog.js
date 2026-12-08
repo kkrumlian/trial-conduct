@@ -13,17 +13,46 @@
   const blank = v => v === null || v === undefined || v === "";
   const pretty = c => String(c ?? "").replace(/^(DEV|VISIT|QUERY|SER|AE)_/, "").replace(/_/g, " ").toLowerCase();
 
+  // ---------------------------------------------------------------- drill-down: a metric card filters the panel's table or checklist
+  // A filter is {all: true} (clear), {key, equals} or {key, blank: true}. The panel element keeps the active one, so a
+  // table drawn after the click still picks it up.
+  const panelOf = el => el.closest(".a2ui-panel");
+  const matches = (f, row) => !f || f.all ? true : f.blank ? blank(row[f.key]) : String(row[f.key]) === String(f.equals);
+  function drillable(el) {   // subscribes el.drill to its panel's drill-down; returns the unsubscribe function
+    const panel = panelOf(el); if (!panel) return () => {};
+    const on = e => { el.drill = e.detail && !e.detail.filter?.all ? e.detail : null; };
+    panel.addEventListener("tc-drill", on);
+    el.drill = panel._tcDrill || null;
+    return () => panel.removeEventListener("tc-drill", on);
+  }
+
   // ---------------------------------------------------------------- MetricCard
   const MetricCardApi = { name: "MetricCard", schema: z.object({
     label: CommonSchemas.DynamicString, value: CommonSchemas.DynamicValue,
-    detail: CommonSchemas.DynamicString.optional(), tone: z.enum(["neutral", "ok", "warn", "err"]).optional() }) };
+    detail: CommonSchemas.DynamicString.optional(), tone: z.enum(["neutral", "ok", "warn", "err"]).optional(),
+    filter: z.object({ all: z.boolean().optional(), key: z.string().optional(), equals: z.union([z.string(), z.boolean(), z.number()]).optional(),
+      blank: z.boolean().optional() }).optional() }) };
   class MetricCard extends A2uiLitElement {
     static tagName = "tc-metric-card";
+    static properties = { drill: { state: true } };
     api = MetricCardApi;
+    connectedCallback() { super.connectedCallback(); this._off = drillable(this); }
+    disconnectedCallback() { this._off?.(); super.disconnectedCallback(); }
+    get uid() { return this._uid ??= Math.random().toString(36).slice(2, 10); }
+    pick(p) {
+      const panel = panelOf(this); if (!panel) return;
+      const on = this.drill && this.drill.id === this.uid;
+      const detail = on || p.filter.all ? { filter: { all: true } } : { id: this.uid, filter: p.filter, label: p.label };
+      panel._tcDrill = detail.filter.all ? null : detail;
+      panel.dispatchEvent(new CustomEvent("tc-drill", { detail }));
+    }
     render() {
       const p = this.controller?.props; if (!p) return nothing;
-      return html`<div class="tc-metric ${p.tone || "neutral"}"><div class="tc-metric-v">${p.value}</div>
-        <div class="tc-metric-l">${p.label}</div>${p.detail ? html`<div class="tc-metric-d">${p.detail}</div>` : nothing}</div>`;
+      const body = html`<div class="tc-metric-v">${p.value}</div><div class="tc-metric-l">${p.label}</div>${p.detail ? html`<div class="tc-metric-d">${p.detail}</div>` : nothing}`;
+      if (!p.filter) return html`<div class="tc-metric ${p.tone || "neutral"}">${body}</div>`;
+      const on = !!this.drill && this.drill.id === this.uid;
+      return html`<button type="button" class="tc-metric tc-drill ${p.tone || "neutral"} ${on ? "on" : ""}" aria-pressed=${String(on)}
+        title=${p.filter.all ? "Show every row" : on ? "Show every row again" : `Show only: ${p.label}`} @click=${() => this.pick(p)}>${body}</button>`;
     }
   }
 
@@ -36,9 +65,35 @@
     note: z.string().optional() }) };
   class DataTable extends A2uiLitElement {
     static tagName = "tc-data-table";
-    static properties = { sortKey: { state: true }, sortDir: { state: true }, filter: { state: true }, limit: { state: true } };
+    static properties = { sortKey: { state: true }, sortDir: { state: true }, filter: { state: true }, limit: { state: true }, drill: { state: true } };
     api = DataTableApi;
-    constructor() { super(); this.sortKey = null; this.sortDir = 1; this.filter = ""; this.limit = 25; }
+    constructor() { super(); this.sortKey = null; this.sortDir = 1; this.filter = ""; this.limit = 25; this.drill = null; }
+    connectedCallback() { super.connectedCallback(); this._off = drillable(this); }
+    disconnectedCallback() { this._off?.(); super.disconnectedCallback(); }
+    clearDrill() { const panel = panelOf(this); if (panel) { panel._tcDrill = null; panel.dispatchEvent(new CustomEvent("tc-drill", { detail: { filter: { all: true } } })); } }
+    /** The rows as shown (drill-down, filter and sort applied), all of them, for export. */
+    shownRows(p) {
+      const cols = p.columns || [];
+      let rows = Array.isArray(p.rows) ? p.rows : [];
+      if (this.drill) rows = rows.filter(r => matches(this.drill.filter, r));
+      const f = this.filter.trim().toLowerCase();
+      if (f) rows = rows.filter(r => cols.some(c => String(r[c.key] ?? "").toLowerCase().includes(f)));
+      if (this.sortKey) {
+        const k = this.sortKey, d = this.sortDir;
+        rows = [...rows].sort((a, b) => {
+          const x = a[k], y = b[k];
+          if (blank(x) && blank(y)) return 0; if (blank(x)) return 1; if (blank(y)) return -1;
+          return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * d;
+        });
+      }
+      return rows;
+    }
+    exportRows() {
+      const p = this.controller?.props; if (!p) return null;
+      const cols = (p.columns || []).map(c => ({ key: c.key, label: c.label, type: c.type }));
+      return { title: p.title, columns: cols, rows: this.shownRows(p).map(r => cols.map(c => c.type === "subject" || c.type === "key" ? short(r[c.key]) : r[c.key])),
+        note: [this.drill ? "Showing: " + this.drill.label : "", this.filter.trim() ? `Filter: "${this.filter.trim()}"` : ""].filter(Boolean).join(" · ") };
+    }
     sortBy(k) { if (this.sortKey === k) this.sortDir = -this.sortDir; else { this.sortKey = k; this.sortDir = 1; } }
     open(p, row) {
       const ra = p.rowAction; if (!ra) return;
@@ -64,28 +119,20 @@
     render() {
       const p = this.controller?.props; if (!p) return nothing;
       const cols = p.columns || [];
-      let rows = Array.isArray(p.rows) ? p.rows : [];
-      const f = this.filter.trim().toLowerCase();
-      if (f) rows = rows.filter(r => cols.some(c => String(r[c.key] ?? "").toLowerCase().includes(f)));
-      if (this.sortKey) {
-        const k = this.sortKey, d = this.sortDir;
-        rows = [...rows].sort((a, b) => {
-          const x = a[k], y = b[k];
-          if (blank(x) && blank(y)) return 0; if (blank(x)) return 1; if (blank(y)) return -1;
-          return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * d;
-        });
-      }
+      const rows = this.shownRows(p);
       const shown = rows.slice(0, this.limit), total = Array.isArray(p.rows) ? p.rows.length : 0;
       return html`<div class="tc-table">
         <div class="tc-table-bar">${p.title ? html`<b>${p.title}</b>` : nothing}
           <input type="search" placeholder="Filter ${total} rows" aria-label="Filter rows" .value=${this.filter} @input=${e => { this.filter = e.target.value; this.limit = 25; }}>
+          ${this.drill ? html`<span class="tc-drilled" role="status">Showing ${rows.length} · ${this.drill.label}
+            <button type="button" aria-label="Show every row" title="Show every row" @click=${() => this.clearDrill()}>×</button></span>` : nothing}
           ${p.note ? html`<span class="tc-dim">${p.note}</span>` : nothing}</div>
         <div class="tc-scroll"><table><thead><tr>${cols.map(c => html`<th aria-sort=${this.sortKey === c.key ? (this.sortDir > 0 ? "ascending" : "descending") : "none"}>
             <button type="button" @click=${() => this.sortBy(c.key)}>${c.label}${this.sortKey === c.key ? (this.sortDir > 0 ? " ▲" : " ▼") : ""}</button></th>`)}</tr></thead>
           <tbody>${shown.map(r => html`<tr class=${p.rowAction ? "tc-click" : ""} tabindex=${p.rowAction ? "0" : "-1"}
               @click=${() => this.open(p, r)} @keydown=${e => { if (e.key === "Enter") this.open(p, r); }}>
               ${cols.map(c => html`<td class=${"t-" + (c.type || "text")}>${this.cell(c, r[c.key])}</td>`)}</tr>`)}
-            ${shown.length ? nothing : html`<tr><td colspan=${cols.length} class="tc-dim">${total ? "No rows match the filter." : "Nothing to show."}</td></tr>`}</tbody></table></div>
+            ${shown.length ? nothing : html`<tr><td colspan=${cols.length} class="tc-dim">${total ? "No rows match." : "Nothing to show."}</td></tr>`}</tbody></table></div>
         ${rows.length > shown.length ? html`<button type="button" class="tc-more" @click=${() => this.limit += 50}>Show more (${rows.length - shown.length} left)</button>` : nothing}
       </div>`;
     }
@@ -99,9 +146,16 @@
   class SubjectTimeline extends A2uiLitElement {
     static tagName = "tc-subject-timeline";
     api = SubjectTimelineApi;
-    render() {
-      const p = this.controller?.props; if (!p) return nothing;
-      const s = p.subject || {}, arr = v => Array.isArray(v) ? v : [];
+    exportRows() {
+      const p = this.controller?.props; if (!p) return null;
+      const ev = this.events(p), next = Array.isArray(p.nextVisits) ? p.nextVisits : [];
+      return { title: "Timeline of " + short(p.subject?.subject), columns: [{ key: "date", label: "Date" }, { key: "day", label: "Study day" }, { key: "kind", label: "Kind" },
+          { key: "title", label: "Event" }, { key: "flags", label: "Flags" }, { key: "detail", label: "Detail" }, { key: "evidence", label: "Evidence" }],
+        rows: [...ev.map(e => [e.date, e.day, e.kind, e.title, (e.chips || []).map(c => c[1]).join("; "), e.sub, e.evidence]),
+          ...next.map(n => [n.windowOpens, "", "next visit", n.visit, n.status, `window ${n.windowOpens} to ${n.windowCloses}`, ""])] };
+    }
+    events(p) {
+      const arr = v => Array.isArray(v) ? v : [];
       const ev = [];
       for (const c of arr(p.consents)) ev.push({ date: c.signedOn, kind: "consent", title: `Consent signed (protocol ${c.version})` });
       for (const v of arr(p.visits)) ev.push({ date: v.date, kind: v.inWindow === false ? "visit out" : "visit", title: v.visit + (v.repeat && v.repeat !== "1" ? ` #${v.repeat}` : ""),
@@ -120,7 +174,12 @@
       for (const q of arr(p.queries)) ev.push({ date: q.openedOn, kind: "query", title: `Query on ${q.item} at ${q.visit}`,
         chips: [[q.status === "QUERY_OPEN" ? "warn" : "", pretty(q.status)], ["", `${q.daysOpen} days`]], sub: `value ${q.value}`, evidence: q.query });
       ev.sort((a, b) => String(a.date || "9999").localeCompare(String(b.date || "9999")));
-      const next = arr(p.nextVisits);
+      return ev;
+    }
+    render() {
+      const p = this.controller?.props; if (!p) return nothing;
+      const s = p.subject || {}, arr = v => Array.isArray(v) ? v : [];
+      const ev = this.events(p), next = arr(p.nextVisits);
       return html`<div class="tc-tl">
         <dl class="tc-tl-head">
           <div><dt>Status</dt><dd>${pretty(s.status) || "–"}</dd></div><div><dt>Site</dt><dd>${s.site || "–"}</dd></div>
@@ -140,16 +199,148 @@
     }
   }
 
+  // ---------------------------------------------------------------- Checklist (monitoring visit prep: ticks are saved by the page)
+  // Ticks load and save through TCUI.hooks (the page's /api/prep), so a replayed or pinned checklist shows the saved state.
+  const ChecklistApi = { name: "Checklist", schema: z.object({
+    study: z.string(), site: z.string(), asOf: z.string().optional(), sections: CommonSchemas.DynamicValue, done: CommonSchemas.DynamicValue.optional(),
+    itemAction: z.object({ name: z.string(), study: z.string().optional() }).optional() }) };
+  class Checklist extends A2uiLitElement {
+    static tagName = "tc-checklist";
+    static properties = { ticks: { state: true }, hideDone: { state: true }, drill: { state: true }, err: { state: true } };
+    api = ChecklistApi;
+    constructor() { super(); this.ticks = null; this.hideDone = false; this.drill = null; this.err = ""; this.loaded = false; }
+    connectedCallback() { super.connectedCallback(); this._off = drillable(this); }
+    disconnectedCallback() { this._off?.(); super.disconnectedCallback(); }
+    load(p) {
+      if (this.loaded) return; this.loaded = true;
+      this.ticks = { ...(p.done && typeof p.done === "object" ? p.done : {}) };
+      TCUI.hooks.loadChecks?.(p.study, p.site).then(d => { if (d) this.ticks = { ...d }; }).catch(() => {});
+    }
+    async toggle(p, id, on) {
+      const before = this.ticks;
+      this.ticks = { ...this.ticks }; if (on) this.ticks[id] = { at: new Date().toISOString() }; else delete this.ticks[id];
+      this.err = "";
+      try { const d = await TCUI.hooks.saveCheck?.(p.study, p.site, id, on); if (d) this.ticks = { ...d }; }
+      catch (e) { this.ticks = before; this.err = "Couldn't save that tick: " + e.message; }
+    }
+    open(p, it) {
+      if (!p.itemAction || !it.subject) return;
+      this.context.dispatchAction({ event: { name: p.itemAction.name, context: { subject: it.subject, study: p.itemAction.study || p.study } } });
+    }
+    sections(p) {
+      const secs = Array.isArray(p.sections) ? p.sections : [];
+      return this.drill ? secs.filter(s => matches(this.drill.filter, { section: s.id })) : secs;
+    }
+    exportRows() {
+      const p = this.controller?.props; if (!p) return null;
+      const t = this.ticks || {}, rows = [];
+      for (const s of this.sections(p)) for (const it of s.items || [])
+        rows.push([s.title, it.label, it.detail, short(it.subject), short(it.evidence), t[it.id] ? "yes" : "no", t[it.id]?.at ? String(t[it.id].at).slice(0, 10) : ""]);
+      return { title: `Visit prep ${p.site} · ${p.study}`, columns: ["Section", "Item", "Detail", "Subject", "Evidence", "Done", "Done on"].map(l => ({ key: l.toLowerCase(), label: l })),
+        rows, note: this.drill ? "Showing: " + this.drill.label : "" };
+    }
+    render() {
+      const p = this.controller?.props; if (!p) return nothing;
+      this.load(p);
+      const t = this.ticks || {}, secs = this.sections(p);
+      const all = (Array.isArray(p.sections) ? p.sections : []).flatMap(s => s.items || []), done = all.filter(i => t[i.id]).length;
+      return html`<div class="tc-check">
+        <div class="tc-check-bar"><b>${done} of ${all.length} done</b>
+          <progress max=${all.length || 1} value=${done} aria-label="Checklist progress"></progress>
+          ${this.drill ? html`<span class="tc-drilled" role="status">${this.drill.label}<button type="button" aria-label="Show every section" title="Show every section"
+            @click=${() => { const panel = panelOf(this); if (panel) { panel._tcDrill = null; panel.dispatchEvent(new CustomEvent("tc-drill", { detail: { filter: { all: true } } })); } }}>×</button></span>` : nothing}
+          <label class="tc-dim"><input type="checkbox" .checked=${this.hideDone} @change=${e => this.hideDone = e.target.checked}> Hide done</label>
+          ${p.asOf ? html`<span class="tc-dim">As of ${p.asOf}</span>` : nothing}</div>
+        ${this.err ? html`<div class="error">${this.err}</div>` : nothing}
+        ${secs.map(s => { const items = (s.items || []).filter(i => !(this.hideDone && t[i.id])), n = (s.items || []).filter(i => t[i.id]).length;
+          return html`<section class="tc-check-sec"><h4>${s.title} <span class="tc-dim">${n}/${(s.items || []).length}</span></h4>
+            ${s.hint ? html`<p class="tc-dim tc-check-hint">${s.hint}</p>` : nothing}
+            ${(s.items || []).length ? nothing : html`<p class="tc-dim">Nothing open.</p>`}
+            <ul>${items.map(it => html`<li class=${t[it.id] ? "done" : ""}>
+              <input type="checkbox" id=${"c-" + this.uid + "-" + it.id} ?checked=${!!t[it.id]} .checked=${!!t[it.id]} @change=${e => this.toggle(p, it.id, e.target.checked)}>
+              <label for=${"c-" + this.uid + "-" + it.id}><span class="tc-check-l ${it.tone || ""}">${it.label}</span>
+                ${it.detail ? html`<span class="tc-dim">${it.detail}</span>` : nothing}
+                ${it.evidence ? html`<span class="tc-key" title=${it.evidence}>${short(it.evidence)}</span>` : nothing}</label>
+              ${it.subject && p.itemAction ? html`<button type="button" class="tc-link" @click=${() => this.open(p, it)} aria-label=${"Open subject " + short(it.subject)}>Open ${short(it.subject)}</button>` : nothing}
+            </li>`)}</ul></section>`; })}
+      </div>`;
+    }
+    get uid() { return this._uid ??= Math.random().toString(36).slice(2, 8); }
+  }
+
   const impl = (api, el) => ({ ...api, tagName: el.tagName, element: el });
-  const catalog = new Catalog(CATALOG_ID, "1.0", [impl(MetricCardApi, MetricCard), impl(DataTableApi, DataTable), impl(SubjectTimelineApi, SubjectTimeline)]);
+  const catalog = new Catalog(CATALOG_ID, "1.0", [impl(MetricCardApi, MetricCard), impl(DataTableApi, DataTable), impl(SubjectTimelineApi, SubjectTimeline),
+    impl(ChecklistApi, Checklist)]);
+
+  // ---------------------------------------------------------------- export: CSV and print (PDF)
+  // Both work from what the panel holds, which the server built for this user: a blinded user's panel never carries
+  // treatment assignment. As a second guard, arm and dose columns are dropped for blinded users.
+  const ARM_KEYS = new Set(["arm", "arms", "armName", "byArm", "product", "products", "treatment", "treatmentCode", "regimen", "doseAmount", "dose", "doses", "kit", "kits", "kitNumber", "lotNumber"]);
+  const tables = wrap => [...wrap.querySelectorAll("tc-data-table, tc-subject-timeline, tc-checklist")].map(el => el.exportRows?.()).filter(Boolean);
+  const csvCell = v => {
+    let s = v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+    if (typeof v !== "number" && !/^-?\d+(\.\d+)?$/.test(s) && /^[=+\-@\t\r]/.test(s)) s = "'" + s;   // keep spreadsheets from running a cell as a formula
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  const slug = s => String(s || "panel").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "panel";
+  function toCsv(wrap) {
+    const out = [];
+    for (const t of tables(wrap)) {
+      const keep = t.columns.map((c, i) => TCUI.unblinded || !ARM_KEYS.has(c.key) ? i : -1).filter(i => i >= 0);
+      if (out.length) out.push("");
+      if (t.note) out.push(csvCell(t.note));
+      out.push(keep.map(i => csvCell(t.columns[i].label)).join(","));
+      for (const r of t.rows) out.push(keep.map(i => csvCell(r[i])).join(","));
+    }
+    return out.length ? out.join("\r\n") + "\r\n" : null;
+  }
+  function exportCsv(wrap, title) {
+    const csv = toCsv(wrap);
+    if (!csv) { alert("This panel has no table to export."); return false; }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+    a.download = `${slug(title)}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    return true;
+  }
+  /** Prints the panel alone (the browser's print dialog saves it as PDF), with every row and a report header. */
+  async function printPanel(wrap, meta) {
+    const els = [...wrap.querySelectorAll("tc-data-table, tc-checklist")];
+    const saved = els.map(el => [el.limit, el.hideDone]);
+    els.forEach(el => { if ("limit" in el) el.limit = Infinity; if ("hideDone" in el) el.hideDone = false; });
+    await Promise.all(els.map(el => el.updateComplete));
+    const root = document.createElement("div"); root.id = "tc-print-root";
+    const head = document.createElement("header"); head.className = "tc-print-head";
+    const h = document.createElement("h1"); h.textContent = meta.title || "Trial Conduct report"; head.append(h);
+    const m = document.createElement("p");
+    m.textContent = ["Trial Conduct", meta.study, meta.asOf ? "data as of " + meta.asOf : "", "printed " + new Date().toLocaleString(), meta.user ? "by " + meta.user : ""].filter(Boolean).join(" · ");
+    head.append(m);
+    if (!TCUI.unblinded) { const b = document.createElement("p"); b.className = "tc-print-blind"; b.textContent = "Blinded view: treatment assignment is not shown."; head.append(b); }
+    root.append(head, wrap.cloneNode(true));
+    document.body.append(root); document.body.classList.add("tc-printing");
+    const done = () => { root.remove(); document.body.classList.remove("tc-printing"); els.forEach((el, i) => { if ("limit" in el) el.limit = saved[i][0]; if ("hideDone" in el) el.hideDone = saved[i][1]; }); };
+    window.addEventListener("afterprint", done, { once: true });
+    window.print();
+    setTimeout(() => { if (root.isConnected && !window.matchMedia("print").matches) { window.removeEventListener("afterprint", done); done(); } }, 1000);
+  }
 
   /**
-   * Draws a panel ({surfaceId, title, messages}) into `box`. Each panel gets its own processor, so replayed chats
-   * can't collide. `onAction(action)` gets {name, context, surfaceId}. Returns a function that removes the panel.
+   * Draws a panel ({surfaceId, title, messages, query?}) into `box`. Each panel gets its own processor, so replayed chats
+   * can't collide. `onAction(action)` gets {name, context, surfaceId}. `tools` are buttons for the panel's bar:
+   * [{label, title, run(wrap, button)}]. Returns a function that removes the panel.
    */
-  function render(box, panel, onAction) {
+  function render(box, panel, onAction, tools) {
     const wrap = document.createElement("section");
     wrap.className = "a2ui-panel"; wrap.setAttribute("aria-label", panel.title || "Panel");
+    if (tools && tools.length) {
+      const bar = document.createElement("div"); bar.className = "tc-panel-bar"; bar.setAttribute("role", "toolbar"); bar.setAttribute("aria-label", (panel.title || "Panel") + " actions");
+      for (const t of tools) {
+        const b = document.createElement("button"); b.type = "button"; b.textContent = t.label; if (t.title) { b.title = t.title; b.setAttribute("aria-label", t.title); }
+        if (t.disabled) b.disabled = true;
+        b.onclick = () => t.run(wrap, b); bar.append(b);
+      }
+      wrap.append(bar);
+    }
     box.append(wrap);
     const proc = new MessageProcessor([basicCatalog, catalog], a => onAction && onAction({ name: a.name, context: a.context || {}, surfaceId: a.surfaceId }));
     proc.onSurfaceCreated(s => { const el = document.createElement("a2ui-surface"); el.surface = s; wrap.append(el); });
@@ -158,5 +349,5 @@
     return () => { try { proc.dispose(); } catch {} wrap.remove(); };
   }
 
-  window.TCUI = { render, catalog, CATALOG_ID };
+  window.TCUI = { render, catalog, CATALOG_ID, exportCsv, toCsv, printPanel, unblinded: false, hooks: {} };
 })();

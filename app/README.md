@@ -92,16 +92,32 @@ They use [A2UI](https://a2ui.org) v1.0, an open standard (Apache 2.0) where the 
 of the UI and the page draws it with its own registered components.
 
 - The model gets one more tool in the chat, `show_view`, with a view name (`subject_timeline`, `deviations`,
-  `site_scorecard`, `visits_due`, `adverse_events`, `study_overview`) and the usual arguments. It never writes UI or
+  `site_scorecard`, `visits_due`, `adverse_events`, `study_overview`, `visit_prep`) and the usual arguments. It never writes UI or
   data: `Views.java` runs the matching read-only tool as the signed-in user, through the same blinding as every other
   call (and strips arm and dosing fields again for blinded users), and builds the A2UI messages from that result.
   The model gets the same data back, so it doesn't call the tool twice. `/mcp` is unchanged.
 - The page receives each panel as an `a2ui` server-sent event and renders it with the vendored A2UI Lit renderer and
-  the Trial Conduct catalog in `static/a2ui-catalog.js` (MetricCard, DataTable, SubjectTimeline) next to the A2UI basic
+  the Trial Conduct catalog in `static/a2ui-catalog.js` (MetricCard, DataTable, SubjectTimeline, Checklist) next to the A2UI basic
   catalog (Column, Row, Text, Button). Anything else is rejected by the renderer's schema validation.
 - A button or row sends its action to `POST /api/ui/action`, which accepts only a fixed list of actions and runs the
   view as the signed-in user. Panels are saved with the answer in the chat, including ones opened from a button, and
   drawn again when the chat is opened.
+- **Drill-down.** A metric card above a table filters it to the rows it counts (Open, Important, Overdue, Serious and
+  so on); click it again, or the × on the "Showing" chip, to see every row. On a visit prep checklist the cards pick a
+  section.
+- **Export.** Each panel has CSV and PDF buttons. CSV holds the table as shown (drill-down, filter and sort applied,
+  every row); PDF prints the panel alone with a report header (study, as-of date, who printed it, and "Blinded view"
+  for blinded users), so the browser's print dialog saves it as PDF. Both work from the panel the server built for
+  this user, so a blinded export never has arm or dosing data; arm and dose columns are also dropped for blinded users.
+- **Home (pinned panels).** 📌 Pin on a panel saves its query (the view and its arguments, never its data) to the
+  study's Home tab, per user, study and tenant (`DATA_DIR/.../pins/{user}/{study}.json`). Home runs each pin again as
+  the signed-in user whenever it opens, so it is live and blinding applies to whoever looks. Pins can be moved up and
+  down, refreshed and unpinned (`/api/pins`).
+- **Monitoring visit prep.** "Prepare my S01 visit" makes the `visit_prep` view: a checklist for one site of visits
+  overdue or due now, open deviations, serious or ongoing AEs and serious events reported late, open queries, and
+  the site's data quality gaps from the scorecard, with metric cards on top. Ticks are saved per user, tenant, study
+  and site (`/api/prep`, `.../prep/{user}/{study}/{site}.json`), so a pinned or replayed checklist shows them. The
+  deviations and visits due panels for one site have a "Prepare a visit" button too.
 - Turn it off with `A2UI_ENABLED=false`. The renderer bundle `static/vendor/a2ui/a2ui.min.js` is built from
   `vendor-src/a2ui` (`./build.sh`, needs Node) and committed like the other vendored libraries; the app has no JS build.
 
@@ -235,5 +251,5 @@ are kept at the end of `a2ui.min.js`.
 `src/main/java/org/openct/chat/`: `App.java` (config, HTTP, chat loop, OpenAI), `Db.java` (the database interface), `EmbeddedDb.java`
 (embedded ArcadeDB), `RemoteDb.java` (an ArcadeDB server over Bolt),
 `BundleLoader.java`, `Tools.java`, `Access.java` (users, blinded/unblinded), `Mcp.java` (the `/mcp` endpoint),
-`OAuth.java` (sign-in for MCP connectors), `Views.java` (A2UI panels). `src/main/resources/static/`: the chat page,
+`OAuth.java` (sign-in for MCP connectors), `Views.java` (A2UI panels), `Workspace.java` (pins and visit prep ticks). `src/main/resources/static/`: the chat page,
 `a2ui-catalog.js`, and the vendored libraries (marked, DOMPurify, Cytoscape.js, the A2UI renderer).
