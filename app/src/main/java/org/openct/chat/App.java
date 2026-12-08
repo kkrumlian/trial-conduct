@@ -59,6 +59,7 @@ public final class App {
     static final boolean MCP = Boolean.parseBoolean(env("MCP_ENABLED", "true"));
     static final int MAX_ROUNDS = Integer.parseInt(env("MAX_TOOL_ROUNDS", "8"));
     static final int MAX_TOOL_CHARS = Integer.parseInt(env("MAX_TOOL_CHARS", "60000"));
+    static final boolean UI = Boolean.parseBoolean(env("A2UI_ENABLED", "true"));   // the show_view tool: answers as A2UI panels
 
     /** App-wide facts for /api/health; each tenant's own phase, detail and subject count are added per request. */
     static final Map<String, Object> status = Collections.synchronizedMap(new LinkedHashMap<>());
@@ -107,6 +108,7 @@ public final class App {
         server.createContext("/api/studies", App::studies);
         server.createContext("/api/imports", Imports::handle);
         server.createContext("/api/chats", Chats::handle);
+        server.createContext("/api/ui/action", Views::action);
         server.createContext("/api/subjects", ex -> {
             Access.Principal p = principal(ex);
             if (p == null) return;
@@ -501,8 +503,13 @@ public final class App {
                 - Today is %s for all date logic (visits due, overdue, query age).
                 - If a question is outside the data (billing is not modelled), say so plainly.
                 - Studies in the graph:%s
-                - Scope: %s""".formatted(AS_OF, studies, scope) + (who.unblinded() ? "" : "\n" + Access.BLINDED_NOTE);
+                - Scope: %s""".formatted(AS_OF, studies, scope) + (UI ? "\n" + UI_NOTE : "") + (who.unblinded() ? "" : "\n" + Access.BLINDED_NOTE);
     }
+
+    static final String UI_NOTE = """
+            - When the answer is a list of deviations, visits due, adverse events or sites, a study's overview, or one subject's history,
+              call show_view so the user gets an interactive panel (sortable table, metric cards, timeline) with drill-down buttons.
+              Then answer in a few sentences with the key evidence; don't repeat the panel's table in Markdown.""";
 
     /** Tools whose definition has a `study` parameter: the selected study is filled in when the model leaves it out. */
     static Set<String> studyTools(ArrayNode defs) {
@@ -551,7 +558,9 @@ public final class App {
             messages.addObject().put("role", "system").put("content", systemPrompt(t, study, who));
             for (JsonNode m : history) messages.addObject().put("role", m.get("role").asText()).put("content", m.get("content").asText());
             ArrayNode defs = Access.definitions(t.tools, who.unblinded());
+            if (UI) defs.add(Views.definition());   // answers drawn as A2UI panels (chat only, not /mcp)
             Set<String> scoped = studyTools(defs);
+            ArrayNode panels = M.createArrayNode();
             try {
                 for (int round = 0; round <= MAX_ROUNDS; round++) {
                     ObjectNode req = M.createObjectNode().put("model", MODEL);
@@ -572,6 +581,7 @@ public final class App {
                         sm.addObject().put("role", "user").put("content", question);
                         ObjectNode a = sm.addObject().put("role", "assistant").put("content", answer);
                         a.set("tools", M.valueToTree(steps));
+                        if (!panels.isEmpty()) a.set("ui", panels);
                         try {
                             Chats.save(t, who, saved);
                             send(out, "chat", Map.of("id", saved.get("id").asText(), "title", saved.get("title").asText(), "study", saved.get("study").asText()));
@@ -587,7 +597,19 @@ public final class App {
                         if (args == null) args = new HashMap<>();
                         if (study != null && scoped.contains(name) && (args.get("study") == null || String.valueOf(args.get("study")).isBlank())) args.put("study", study);
                         send(out, "tool_call", Map.of("id", id, "name", name, "args", args));
-                        Map<String, Object> result = Access.call(t.tools, name, args, who);
+                        Map<String, Object> result;
+                        if (UI && name.equals("show_view")) {
+                            // the view's tool runs as this user (blinding applies); the page gets the panel, the model the data
+                            Views.Panel panel = Views.render(t, who, String.valueOf(args.get("view")), args);
+                            result = panel.result();
+                            if (panel.ok()) {
+                                ObjectNode pj = Views.panelJson(panel);
+                                if (panels.size() < 6) { panels.add(pj); send(out, "a2ui", pj); }
+                                result = new LinkedHashMap<>(result);
+                                result.put("display", "The user now sees this as an interactive panel (" + panel.title()
+                                        + ") under your answer. Keep your text short: the headline and the evidence that matters; don't repeat the table.");
+                            }
+                        } else result = Access.call(t.tools, name, args, who);
                         String text = M.writerWithDefaultPrettyPrinter().writeValueAsString(result);
                         boolean isError = result.containsKey("error");
                         send(out, "tool_result", Map.of("id", id, "name", name, "isError", isError, "chars", text.length(),
