@@ -44,7 +44,7 @@ main{flex:1;overflow-y:auto}
 .bubble code{font-family:var(--mono);font-size:.9em;background:var(--code);padding:1px 4px;border-radius:4px}
 .bubble pre{background:var(--code);padding:10px;border-radius:8px;overflow-x:auto}
 .bubble pre code{background:none;padding:0}
-.tools{display:grid;gap:4px}
+.tools{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0}
 details.tool{border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:13px}
 details.tool summary{cursor:pointer;padding:6px 10px;display:flex;gap:8px;align-items:center;list-style:none}
 details.tool summary::-webkit-details-marker{display:none}
@@ -132,6 +132,21 @@ button.tc-metric.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--
 .tc-drilled button:focus-visible{outline:2px solid var(--accent)}
 /* visit prep checklist */
 .tc-check{display:grid;gap:10px;margin-top:8px}
+.tc-de{display:grid;gap:10px;margin-top:6px;font-size:13.5px}
+.tc-de-head,.tc-de-bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end}
+.tc-de-f{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted)}
+.tc-de-f input,.tc-de-f select,.tc-de-f textarea{font:inherit;font-size:13.5px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
+.tc-de-grow{flex:1;min-width:180px} .tc-de-why textarea{width:100%;box-sizing:border-box;resize:vertical}
+.tc-de-list{margin:0;padding-left:22px;display:grid;gap:6px}
+.tc-de-row{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:flex-end;padding:6px 8px;border:1px solid var(--line);border-radius:8px}
+.tc-de-now{align-self:center;font-size:12.5px}
+.tc-de-x{all:unset;margin-left:auto;cursor:pointer;font-size:18px;line-height:1;padding:2px 8px;border-radius:6px;color:var(--muted)}
+.tc-de-x:hover,.tc-de-x:focus-visible{background:var(--bg);color:var(--ink)}
+.tc-de-bar button{font:inherit;font-size:13.5px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.tc-de-bar button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.tc-de-bar button:disabled{opacity:.5;cursor:not-allowed}
+.tc-de-issues{margin:0;padding-left:20px;color:var(--warn);font-size:13px}
+.tc-link{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline}
 .tc-check-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:13px}
 .tc-check-bar progress{width:160px;accent-color:var(--accent)}
 .tc-check-sec h4{margin:4px 0 2px;font-size:14px}
@@ -724,16 +739,20 @@ function render() {
       const d = addAssistant(), box = d.querySelector(".tools"), subjects = new Set();
       for (const t of m.tools || []) { toolRow(box, t); toolDone(t); if (t.args && t.args.subject) subjects.add(String(t.args.subject)); }
       d.querySelector(".bubble").innerHTML = md(m.content) + graphLinks(subjects);
-      for (const p of m.ui || []) drawPanel(d, p, i);
+      for (const p of m.ui || []) drawPanel(d, p, i, true);
     }
   });
   scroll();
 }
 // ---- A2UI panels: drawn by the server's show_view tool, replayed from saved chats; their buttons go to /api/ui/action
 function clearPanels() { panelDisposers.forEach(f => f()); panelDisposers = []; }
-function drawPanel(d, panel, idx) {
+function drawPanel(d, panel, idx, replay) {
   if (!window.TCUI) return;
-  makeSlot(d.querySelector(".ui"), panel, p => panelTools(p, true), panelDisposers);
+  const slot = makeSlot(d.querySelector(".ui"), panel, p => panelTools(p, true), panelDisposers);
+  // a draft amendment changes after it is drawn (edits, runs): a replayed one is drawn again from the saved draft
+  const q = panel.query;
+  if (q && q.view === "amendment_draft" && q.args?.draft && replay)
+    fetchPanel({ name: "open_draft", context: { study: q.args.study, draft: q.args.draft } }).then(p => slot.reset(p)).catch(() => {});
 }
 
 // ---- panel navigation. A click in a panel never adds a panel below it:
@@ -779,7 +798,8 @@ function makeSlot(host, first, toolsFor, disposers) {
     const at = stack.findIndex(e => sameAction(e.action, a));
     if (at >= 0) { stack = stack.slice(0, at + 1); draw(true); flash(area); return; }
     if (busy) return; busy = true;
-    const wait = document.createElement("div"); wait.className = "tc-loading thinking slot-msg"; wait.textContent = "Loading"; area.prepend(wait);
+    const wait = document.createElement("div"); wait.className = "tc-loading thinking slot-msg"; area.prepend(wait);
+    wait.textContent = a.name === "run_whatif" ? "Running the what-if in a sandbox (about 20 seconds)" : "Loading";
     try { stack.push({ panel: await fetchPanel(a), action: a }); draw(true); }
     catch (e) { wait.className = "error slot-msg"; wait.textContent = e.message; setTimeout(() => wait.remove(), 6000); }
     finally { busy = false; }

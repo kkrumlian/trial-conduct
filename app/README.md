@@ -189,6 +189,16 @@ Each run is saved with its delta, data as-of date, core commit, who ran it and t
 new findings, subjects to re-consent, added procedures and window moves, each filtering one table; a row with a
 subject opens it in the drawer with the draft's effects on them (`whatif_subject`). Pinning it to Home keeps that run.
 
+**Drafting in chat.** For admins the chat also has `propose_amendment` (not offered over `/mcp`). The model turns a
+plain-language change into a delta (visit and activity names are matched to their OIDs); the server checks it against
+the study's current protocol version (visits and activities exist, day 0 doesn't move, the effective date is after
+the current version's, dose changes only for unblinded users), saves it as a draft in
+`DATA_DIR/tenants/<id>/whatifs/<study>/drafts/<id>.json` and shows it as the **draft amendment** panel
+(`amendment_draft`): one editable row per change, with what the protocol has now. The tool never runs the sandbox.
+**Run what-if** sends the edited delta (`run_whatif` on `/api/ui/action`, admins only); the server checks it again,
+runs it, records the run on the draft and answers with the impact panel. A chat that is opened again draws its drafts
+from the saved file, so they show the latest edits and runs.
+
 Check the sandbox against the planted deltas the core verifier also checks (`core/amendments/planted`):
 
 ```bash

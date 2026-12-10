@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Drafting an amendment from chat.** Admins can say what they want to change ("widen the Week 8 window to ±7 days
+  from 15 January"); the chat's `propose_amendment` tool turns it into a draft delta, checks it against the current
+  protocol and shows it as an editable panel (`amendment_draft`). It never runs anything: **Run what-if** on the panel
+  runs the edited draft and opens the impact panel. Drafts are saved with the request they came from and their runs.
 - **Amendment impact panel.** Each what-if is saved (delta, as-of date, core commit, who ran it, results) and drawn as
   a panel: would have avoided, new findings, re-consent by days to next visit, procedures per site, window moves; a
   subject row opens the draft's effect on them in the drawer. `GET /api/whatif` lists a study's runs.

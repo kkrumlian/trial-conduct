@@ -292,7 +292,7 @@ final class WhatIf {
         ReentrantLock lock = RUNNING.computeIfAbsent(t.id, k -> new ReentrantLock());
         if (!lock.tryLock()) throw new Imports.UserError(409, "A what-if is already running for this tenant; try again when it finishes.");
         try {
-            String id = Instant.now().toString().replaceAll("[^0-9]", "").substring(0, 14) + "-" + Integer.toHexString(Imports.RNG.nextInt(1 << 16));
+            String id = newId();
             Path work = t.dir.resolve("whatif").resolve(id);
             BundleSource src = Tenant.STARTUP_BUNDLE.equals(bundle) ? t::startupBundle : () -> Files.newInputStream(Path.of(String.valueOf(bundle)));
             Map<String, Object> r = simulate(src, delta, t.asOf(sid), work, false, App::log);
@@ -311,6 +311,8 @@ final class WhatIf {
 
     // ------------------------------------------------------------------ saved what-ifs
     /** What-if ids: a timestamp and a random suffix, nothing that could leave the folder. */
+    static String newId() { return Instant.now().toString().replaceAll("[^0-9]", "").substring(0, 14) + "-" + Integer.toHexString(Imports.RNG.nextInt(1 << 16)); }
+
     static boolean validId(String id) { return id != null && id.matches("[0-9]{14}-[0-9a-f]{1,8}"); }
 
     private static Path dir(Tenant t, String study) {

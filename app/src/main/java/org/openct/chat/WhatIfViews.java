@@ -67,7 +67,10 @@ final class WhatIfViews {
         String head = "Amendment impact · " + sid + " " + r.get("newVersion") + " (draft) vs " + r.get("baseVersion");
         b.basic("changes", "Text").put("variant", "body").put("text", "Changes: " + String.join("; ", changes(r)) + notes(r));
         b.basic("meta", "Text").put("variant", "caption").put("text", meta(r));
-        b.root(b.heading(head), "changes", "meta", metrics, "table");
+        ObjectNode top = b.basic("top", "Column");   // a Column keeps the caption under the changes, not beside them
+        top.putArray("children").add("changes").add("meta");
+        top.put("align", "start");
+        b.root(b.heading(head), "top", metrics, "table");
         Map<String, Object> result = new LinkedHashMap<>(WhatIf.headline(r));
         result.put("note", "New findings are what the decision costs (from the effective date). Would have avoided is hindsight: "
                 + "evidence for the change, not findings that close. " + SCOPE);
