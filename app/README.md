@@ -102,8 +102,14 @@ of the UI and the page draws it with its own registered components.
   the Trial Conduct catalog in `static/a2ui-catalog.js` (MetricCard, DataTable, SubjectTimeline, Checklist) next to the A2UI basic
   catalog (Column, Row, Text, Button). Anything else is rejected by the renderer's schema validation.
 - A button or row sends its action to `POST /api/ui/action`, which accepts only a fixed list of actions and runs the
-  view as the signed-in user. Panels are saved with the answer in the chat, including ones opened from a button, and
-  drawn again when the chat is opened.
+  view as the signed-in user. The panels an answer came with are saved with it in the chat and drawn again when the
+  chat is opened; what was opened from them is not.
+- **Navigation.** A click never adds a panel below the one clicked. A row with a subject (and the subject panel's
+  own buttons) opens in a side drawer on the right, which keeps a breadcrumb and closes with × or Esc; the list stays
+  where it was. A button that changes the scope (a site's deviations, visits due, visit prep, findings) replaces the
+  panel in place, with a breadcrumb back to where it came from. Opening something that is already open (the subject
+  in the drawer, or a panel earlier in the breadcrumb) goes back to it instead of opening it twice. The same applies
+  to the panels on Home.
 - **Drill-down.** A metric card above a table filters it to the rows it counts (Open, Important, Overdue, Serious and
   so on); click it again, or the × on the "Showing" chip, to see every row. On a visit prep checklist the cards pick a
   section.
