@@ -526,6 +526,10 @@ public final class App {
               call show_view so the user gets an interactive panel (sortable table, metric cards, timeline) with drill-down buttons.
               When the user asks to prepare a monitoring visit to a site ("prepare my S01 visit"), call show_view with view visit_prep and the site.
               For what is open, new or resolved over time ("what's new since yesterday", "open findings"), call show_view with view findings.
+              When the user proposes a protocol change ("what if we widen the Week 8 window to ±7 days"), call propose_amendment if you
+              have it: the user gets the draft to check and run. Never call a what-if run yourself; amendment_impact shows a saved run.
+              For how the study is moving onto its newest protocol version (who still needs re-consent, lagging sites), call show_view
+              with view transition_watch; to set two saved what-ifs side by side, view whatif_compare.
               Then answer in a few sentences with the key evidence; don't repeat the panel's table in Markdown.""";
 
     /** Tools whose definition has a `study` parameter: the selected study is filled in when the model leaves it out. */
@@ -576,6 +580,7 @@ public final class App {
             for (JsonNode m : history) messages.addObject().put("role", m.get("role").asText()).put("content", m.get("content").asText());
             ArrayNode defs = Access.definitions(t.tools, who.unblinded());
             if (UI) defs.add(Views.definition());   // answers drawn as A2UI panels (chat only, not /mcp)
+            if (UI && WhatIfDraft.offered(who)) defs.add(WhatIfDraft.definition());   // drafts an amendment; never runs it
             Set<String> scoped = studyTools(defs);
             ArrayNode panels = M.createArrayNode();
             try {
@@ -615,9 +620,10 @@ public final class App {
                         if (study != null && scoped.contains(name) && (args.get("study") == null || String.valueOf(args.get("study")).isBlank())) args.put("study", study);
                         send(out, "tool_call", Map.of("id", id, "name", name, "args", args));
                         Map<String, Object> result;
-                        if (UI && name.equals("show_view")) {
+                        if (UI && (name.equals("show_view") || name.equals("propose_amendment"))) {
                             // the view's tool runs as this user (blinding applies); the page gets the panel, the model the data
-                            Views.Panel panel = Views.render(t, who, String.valueOf(args.get("view")), args);
+                            Views.Panel panel = name.equals("propose_amendment") ? WhatIfDraft.propose(t, who, args, question)
+                                    : Views.render(t, who, String.valueOf(args.get("view")), args);
                             result = panel.result();
                             if (panel.ok()) {
                                 ObjectNode pj = Views.panelJson(panel);

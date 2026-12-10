@@ -1,6 +1,17 @@
 # Changelog
 
 ## Unreleased
+- **Compare what-ifs and Transition Watch.** An impact panel can be compared with the study's other recent runs, measure
+  by measure (`whatif_compare`), with a warning when the runs aren't like for like. Home shows **Transition Watch** once a
+  newer protocol version is in effect: subjects not yet re-consented, visits held under an older version after the
+  effective date, and sites lagging the study's re-consent share (`transition_watch`).
+- **Drafting an amendment from chat.** Admins can say what they want to change ("widen the Week 8 window to ±7 days
+  from 15 January"); the chat's `propose_amendment` tool turns it into a draft delta, checks it against the current
+  protocol and shows it as an editable panel (`amendment_draft`). It never runs anything: **Run what-if** on the panel
+  runs the edited draft and opens the impact panel. Drafts are saved with the request they came from and their runs.
+- **Amendment impact panel.** Each what-if is saved (delta, as-of date, core commit, who ran it, results) and drawn as
+  a panel: would have avoided, new findings, re-consent by days to next visit, procedures per site, window moves; a
+  subject row opens the draft's effect on them in the drawer. `GET /api/whatif` lists a study's runs.
 - **Amendment What-If (sandbox).** `POST /api/whatif` runs a draft protocol amendment (a design delta: windows,
   activities, visits, dose, eligibility, effective date) against a study's own data in a scratch database: the rules
   run before and after, with visits from the effective date bound to the new version (forward) and with the window

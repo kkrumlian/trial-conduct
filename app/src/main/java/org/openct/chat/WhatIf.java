@@ -292,7 +292,7 @@ final class WhatIf {
         ReentrantLock lock = RUNNING.computeIfAbsent(t.id, k -> new ReentrantLock());
         if (!lock.tryLock()) throw new Imports.UserError(409, "A what-if is already running for this tenant; try again when it finishes.");
         try {
-            String id = Instant.now().toString().replaceAll("[^0-9]", "").substring(0, 14) + "-" + Integer.toHexString(Imports.RNG.nextInt(1 << 16));
+            String id = newId();
             Path work = t.dir.resolve("whatif").resolve(id);
             BundleSource src = Tenant.STARTUP_BUNDLE.equals(bundle) ? t::startupBundle : () -> Files.newInputStream(Path.of(String.valueOf(bundle)));
             Map<String, Object> r = simulate(src, delta, t.asOf(sid), work, false, App::log);
@@ -302,13 +302,83 @@ final class WhatIf {
             out.put("ranAt", Instant.now().toString());
             out.put("coreCommit", coreCommit());
             out.putAll(r);
+            save(t, out);
             return out;
         } finally {
             lock.unlock();
         }
     }
 
-    /** A result as {@code p} may see it: blinded users get no planned doses and no details of unblinding rules. */
+    // ------------------------------------------------------------------ saved what-ifs
+    /** What-if ids: a timestamp and a random suffix, nothing that could leave the folder. */
+    static String newId() { return Instant.now().toString().replaceAll("[^0-9]", "").substring(0, 14) + "-" + Integer.toHexString(Imports.RNG.nextInt(1 << 16)); }
+
+    static boolean validId(String id) { return id != null && id.matches("[0-9]{14}-[0-9a-f]{1,8}"); }
+
+    private static Path dir(Tenant t, String study) {
+        if (study == null || !study.matches("[A-Za-z0-9._-]{1,80}")) throw new Imports.UserError(400, "Invalid study");
+        return t.dir.resolve("whatifs").resolve(study);
+    }
+
+    /** Saves a run, with its delta, as-of date, core commit and author: whatifs/{study}/{id}.json in the tenant's folder. */
+    static void save(Tenant t, Map<String, Object> r) throws IOException {
+        Path d = dir(t, String.valueOf(r.get("study")));
+        Files.createDirectories(d);
+        Path f = d.resolve(r.get("id") + ".json"), tmp = d.resolve(r.get("id") + ".json.tmp");
+        App.M.writerWithDefaultPrettyPrinter().writeValue(tmp.toFile(), r);
+        Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    /** A saved run, or null. With no study, every study of the tenant is searched. */
+    static Map<String, Object> load(Tenant t, String study, String id) {
+        if (!validId(id)) return null;
+        List<String> studies = study != null ? List.of(study) : t.studyIds();
+        for (String s : studies) {
+            Path f;
+            try { f = dir(t, s).resolve(id + ".json"); } catch (Imports.UserError e) { continue; }
+            if (!Files.exists(f)) continue;
+            try { return App.M.readValue(f.toFile(), new TypeReference<LinkedHashMap<String, Object>>() { }); }
+            catch (IOException e) { throw new IllegalStateException("Can't read " + f + ": " + e.getMessage(), e); }
+        }
+        return null;
+    }
+
+    /** The saved runs of a study, newest first, as headlines. */
+    static List<Map<String, Object>> list(Tenant t, String study, Access.Principal p) {
+        Path d = dir(t, study);
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (!Files.isDirectory(d)) return out;
+        List<Path> files;
+        try (var s = Files.list(d)) { files = s.filter(x -> x.toString().endsWith(".json")).sorted(Comparator.reverseOrder()).toList(); }
+        catch (IOException e) { return out; }
+        for (Path f : files) {
+            Map<String, Object> r = load(t, study, f.getFileName().toString().replace(".json", ""));
+            if (r != null) out.add(headline(forViewer(r, p)));
+        }
+        return out;
+    }
+
+    /** The few fields that name a run and its result. */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> headline(Map<String, Object> r) {
+        Map<String, Object> h = new LinkedHashMap<>();
+        for (String k : List.of("id", "study", "newVersion", "baseVersion", "effectiveFrom", "asOf", "ranBy", "ranAt", "coreCommit")) h.put(k, r.get(k));
+        Object a = r.get("amendment");
+        if (a instanceof Map<?, ?> am && am.get("changes") instanceof List<?> ch)
+            h.put("changes", ch.stream().map(c -> String.valueOf(((Map<String, Object>) c).get("text"))).toList());
+        Map<String, Map<String, List<String>>> f = (Map<String, Map<String, List<String>>>) r.get("findings");
+        if (f != null) {
+            h.put("newFindings", count(f.getOrDefault("forwardNew", Map.of())));
+            h.put("wouldHaveAvoided", count(f.getOrDefault("avoided", Map.of())));
+        }
+        h.put("reconsent", rows(r.get("reconsent")).size());
+        long[] proc = new long[2];
+        for (var x : rows(r.get("workload"))) proc["new".equals(x.get("version")) ? 1 : 0] += ((Number) x.get("procedures")).longValue();
+        h.put("procedures", Map.of("old", proc[0], "new", proc[1]));
+        return h;
+    }
+
+    /** A result as {@code p} may see it: blinded users get no planned doses and no findings of unblinding rules. */
     @SuppressWarnings("unchecked")
     static Map<String, Object> forViewer(Map<String, Object> r, Access.Principal p) {
         if (p.unblinded()) return r;
@@ -322,25 +392,50 @@ final class WhatIf {
         if (out.get("amendment") instanceof Map<?, ?> a && a.get("changes") instanceof List<?> ch)
             for (Object c : ch)
                 if (c instanceof Map<?, ?> m && "dose".equals(m.get("type"))) ((Map<String, Object>) m).put("text", "planned dose changed " + Access.HIDDEN);
-        for (var row : rows(out.get("findingRows")))
-            if (Access.UNBLINDING_RULES.contains(String.valueOf(row.get("rule")))) row.put("detail", Access.HIDDEN);
+        // a finding of an unblinding rule says which subjects a dose or arm change touches, so blinded users get none of them
+        if (out.get("findingRows") instanceof List<?> l) l.removeIf(row -> row instanceof Map<?, ?> m && Access.UNBLINDING_RULES.contains(String.valueOf(m.get("rule"))));
+        if (out.get("findings") instanceof Map<?, ?> f)
+            for (Object lens : f.values()) if (lens instanceof Map<?, ?> m) m.keySet().removeIf(Access.UNBLINDING_RULES::contains);
+        out.put("blinded", true);
         return out;
     }
 
     // ------------------------------------------------------------------ HTTP
-    /** POST /api/whatif with a delta (or {"delta": ...}): runs it and returns the result. */
+    /**
+     * POST /api/whatif with a delta (or {"delta": ...}): runs it, saves it and returns the result with its impact panel.
+     * GET /api/whatif?study=ID lists a study's saved runs; GET /api/whatif/{id} returns one.
+     */
     static void handle(HttpExchange ex) throws IOException {
         Access.Principal p = App.principal(ex);
         if (p == null) return;
         Tenant t = Tenant.of(p);
         try {
             if (!ENABLED) { App.json(ex, 404, Map.of("error", "Amendment What-If is turned off.")); return; }
-            if (!"POST".equals(ex.getRequestMethod())) { App.json(ex, 405, Map.of("error", "POST a delta")); return; }
             if (!t.ready()) { App.json(ex, 503, Map.of("error", "The database is still loading.")); return; }
+            String[] parts = ex.getRequestURI().getPath().replaceAll("/+$", "").split("/");   // "", api, whatif, {id}
+            if ("GET".equals(ex.getRequestMethod())) {
+                if (parts.length > 3) {
+                    Map<String, Object> r = load(t, null, parts[3]);
+                    if (r == null) { App.json(ex, 404, Map.of("error", "No such what-if")); return; }
+                    App.json(ex, 200, forViewer(r, p));
+                } else {
+                    String q = ex.getRequestURI().getQuery() == null ? "" : ex.getRequestURI().getQuery();
+                    String study = null;
+                    for (String kv : q.split("&")) if (kv.startsWith("study=")) study = java.net.URLDecoder.decode(kv.substring(6), java.nio.charset.StandardCharsets.UTF_8);
+                    if (study == null) study = t.studyFor(Map.of());
+                    App.json(ex, 200, Map.of("study", study, "whatifs", list(t, study, p), "mayRun", mayRun(p)));
+                }
+                return;
+            }
+            if (!"POST".equals(ex.getRequestMethod())) { App.json(ex, 405, Map.of("error", "POST a delta")); return; }
             JsonNode body = App.M.readTree(ex.getRequestBody());
             JsonNode d = body.has("delta") ? body.get("delta") : body;
             Map<String, Object> delta = App.M.convertValue(d, new TypeReference<LinkedHashMap<String, Object>>() { });
-            App.json(ex, 200, forViewer(run(t, delta, p), p));
+            Map<String, Object> r = run(t, delta, p);
+            Views.Panel panel = WhatIfViews.impact(t, p, Map.of("study", r.get("study"), "whatif", r.get("id")));
+            Map<String, Object> out = new LinkedHashMap<>(forViewer(r, p));
+            if (panel.ok()) out.put("panel", Views.panelJson(panel));
+            App.json(ex, 200, out);
         } catch (Imports.UserError e) {
             App.json(ex, e.status, Map.of("error", e.getMessage()));
         } catch (Exception e) {

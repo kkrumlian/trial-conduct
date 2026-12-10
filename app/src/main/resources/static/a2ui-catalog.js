@@ -14,10 +14,10 @@
   const pretty = c => String(c ?? "").replace(/^(DEV|VISIT|QUERY|SER|AE)_/, "").replace(/_/g, " ").toLowerCase();
 
   // ---------------------------------------------------------------- drill-down: a metric card filters the panel's table or checklist
-  // A filter is {all: true} (clear), {key, equals} or {key, blank: true}. The panel element keeps the active one, so a
+  // A filter is {all: true} (clear), {key, equals}, {key, blank: true} or {key, blank: false} (rows where it is set). The panel element keeps the active one, so a
   // table drawn after the click still picks it up.
   const panelOf = el => el.closest(".a2ui-panel");
-  const matches = (f, row) => !f || f.all ? true : f.blank ? blank(row[f.key]) : String(row[f.key]) === String(f.equals);
+  const matches = (f, row) => !f || f.all ? true : f.blank === true ? blank(row[f.key]) : f.blank === false ? !blank(row[f.key]) : String(row[f.key]) === String(f.equals);
   function drillable(el) {   // subscribes el.drill to its panel's drill-down; returns the unsubscribe function
     const panel = panelOf(el); if (!panel) return () => {};
     const on = e => { el.drill = e.detail && !e.detail.filter?.all ? e.detail : null; };
@@ -269,15 +269,162 @@
     get uid() { return this._uid ??= Math.random().toString(36).slice(2, 8); }
   }
 
+
+  // ---------------------------------------------------------------- DeltaEditor (Amendment What-If: a drafted amendment, editable)
+  // The server drafts the delta (WhatIfDraft.java) and checks it; this edits a copy and sends it with runAction. It never
+  // runs anything by itself: Run what-if is the user's click, and the server checks the edited delta again.
+  const DeltaEditorApi = { name: "DeltaEditor", schema: z.object({
+    delta: CommonSchemas.DynamicValue, design: CommonSchemas.DynamicValue, problems: z.array(z.string()).optional(),
+    canRun: z.boolean().optional(), asOf: z.string().optional(), runs: CommonSchemas.DynamicValue.optional(),
+    runAction: z.object({ name: z.string(), study: z.string(), draft: z.string() }) }) };
+  const CHANGE_TYPES = [["window", "Change a window"], ["addActivity", "Add a procedure"], ["removeActivity", "Remove a procedure"],
+    ["addVisit", "Add a visit"], ["removeVisit", "Remove a visit"], ["dose", "Change a dose"], ["eligibility", "Eligibility"]];
+  const KEEP = { window: ["visit", "day", "before", "after"], addActivity: ["visit", "activity", "name"], removeActivity: ["visit", "activity"],
+    addVisit: ["visit", "name", "day", "before", "after", "activities"], removeVisit: ["visit"], dose: ["arm", "plannedDose", "doseUnit"],
+    eligibility: ["criterion", "action", "text", "category"] };
+  const num = v => v === "" || v === null || v === undefined ? undefined : Number(v);
+  class DeltaEditor extends A2uiLitElement {
+    static tagName = "tc-delta-editor";
+    static properties = { work: { state: true }, sent: { state: true } };
+    api = DeltaEditorApi;
+    constructor() { super(); this.work = null; this.sent = false; }
+    init(p) { if (!this.work) { this.original = JSON.stringify(p.delta || {}); this.work = JSON.parse(this.original); if (!Array.isArray(this.work.changes)) this.work.changes = []; } }
+    set(field, value) { this.work = { ...this.work, [field]: value }; }
+    setChange(i, field, value) {
+      const ch = this.work.changes.map((c, j) => j === i ? { ...c, [field]: value } : c);
+      if (field === "type") ch[i] = Object.fromEntries(Object.entries(ch[i]).filter(([k]) => k === "type" || KEEP[value]?.includes(k)));
+      this.work = { ...this.work, changes: ch };
+    }
+    addChange() { this.work = { ...this.work, changes: [...this.work.changes, { type: "window" }] }; }
+    dropChange(i) { this.work = { ...this.work, changes: this.work.changes.filter((_, j) => j !== i) }; }
+    reset() { this.work = JSON.parse(this.original); }
+    clean() {   // what is sent: no empty fields, numbers as numbers
+      const out = { ...this.work, changes: this.work.changes.map(c => Object.fromEntries(Object.entries(c)
+        .filter(([, v]) => !(v === "" || v === null || v === undefined || (Array.isArray(v) && !v.length)))
+        .map(([k, v]) => [k, ["day", "before", "after", "plannedDose"].includes(k) ? num(v) : v]))) };
+      for (const k of ["name", "rationale"]) if (!out[k]) delete out[k];
+      return out;
+    }
+    issues() {   // quick checks in the page; the server's checks (p.problems) cover the protocol itself
+      const w = this.work, out = [];
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(w.effectiveFrom || "")) out.push("Give an effective date.");
+      if (!String(w.newVersion || "").trim()) out.push("Give the draft a version ID.");
+      if (!w.changes.length) out.push("Add at least one change.");
+      w.changes.forEach((c, i) => {
+        const at = `Change ${i + 1}: `;
+        for (const f of ["day", "before", "after", "plannedDose"]) if (!blank(c[f]) && Number.isNaN(Number(c[f]))) out.push(at + f + " must be a number.");
+        for (const f of ["before", "after"]) if (!blank(c[f]) && Number(c[f]) < 0) out.push(at + f + " can't be negative.");
+        if (["window", "addActivity", "removeActivity", "removeVisit", "addVisit"].includes(c.type) && blank(c.visit)) out.push(at + "pick a visit.");
+        if (c.type === "window" && blank(c.day) && blank(c.before) && blank(c.after)) out.push(at + "give a day, before or after.");
+        if ((c.type === "addActivity" || c.type === "removeActivity") && blank(c.activity)) out.push(at + "pick an activity.");
+        if (c.type === "addVisit" && blank(c.day)) out.push(at + "give the new visit a day.");
+        if (c.type === "dose" && (blank(c.arm) || blank(c.plannedDose))) out.push(at + "pick an arm and give the dose.");
+        if (c.type === "eligibility" && blank(c.criterion)) out.push(at + "name the criterion.");
+      });
+      return out;
+    }
+    run(p) {
+      if (this.sent) return;
+      this.sent = true; setTimeout(() => { this.sent = false; }, 3000);
+      const a = p.runAction;
+      this.context.dispatchAction({ event: { name: a.name, context: { study: a.study, draft: a.draft, delta: JSON.stringify(this.clean()) } } });
+    }
+    exportRows() {
+      const p = this.controller?.props; if (!p || !this.work) return null;
+      return { title: `Draft ${this.work.newVersion} · ${this.work.studyId}`, columns: ["Type", "Visit", "Activity", "Day", "Before", "After", "Other"].map(l => ({ key: l.toLowerCase(), label: l })),
+        rows: this.work.changes.map(c => [c.type, c.visit, c.activity, c.day, c.before, c.after,
+          [c.name, c.arm, TCUI.unblinded ? c.plannedDose : "", c.criterion, c.action, c.text].filter(x => !blank(x)).join(" ")]),
+        note: `Effective ${this.work.effectiveFrom || "?"} · amends ${p.design?.version || "?"}` };
+    }
+    now(d, c) {   // what the base version has for this change's visit, in words
+      const v = (d.visits || []).find(x => x.oid === c.visit);
+      if (!v) return c.type === "addVisit" ? "new visit" : "";
+      if (v.anchor) return "day 0 (anchor)";
+      if (v.day === null || v.day === undefined) return "unscheduled";
+      return `now day ${v.day}, −${v.before}/+${v.after}`;
+    }
+    fields(p, c, i) {
+      const d = p.design || {}, visits = d.visits || [], acts = d.activities || [], arms = d.arms || [];
+      const input = (f, label, type = "text", extra = {}) => html`<label class="tc-de-f">${label}
+        <input type=${type} .value=${blank(c[f]) ? "" : String(c[f])} step=${type === "number" ? "1" : nothing} min=${extra.min ?? nothing}
+          placeholder=${extra.ph ?? ""} size=${extra.size ?? nothing} @input=${e => this.setChange(i, f, e.target.value)}></label>`;
+      const select = (f, label, opts, empty = "Pick…") => html`<label class="tc-de-f">${label}
+        <select @change=${e => this.setChange(i, f, e.target.value)}>
+          <option value="" ?selected=${blank(c[f])}>${empty}</option>
+          ${opts.map(([v, t]) => html`<option value=${v} ?selected=${c[f] === v}>${t}</option>`)}
+          ${!blank(c[f]) && !opts.some(([v]) => v === c[f]) ? html`<option value=${c[f]} selected>${c[f]} (not in protocol)</option>` : nothing}
+        </select></label>`;
+      const vOpts = visits.map(v => [v.oid, `${v.oid} · ${v.name || ""}`]);
+      const aOpts = acts.map(a => [a.oid, `${a.oid} · ${a.name || ""}`]);
+      switch (c.type) {
+        case "window": return [select("visit", "Visit", vOpts.filter((_, j) => !visits[j].anchor && visits[j].day !== null && visits[j].day !== undefined)),
+          input("day", "Target day", "number", { size: 5 }), input("before", "Days before", "number", { min: 0, size: 4 }), input("after", "Days after", "number", { min: 0, size: 4 })];
+        case "addActivity": return [select("visit", "Visit", vOpts), select("activity", "Procedure", aOpts), input("name", "Name (new procedure)", "text", { ph: "only if new" })];
+        case "removeActivity": {
+          const at = visits.find(v => v.oid === c.visit)?.acts;
+          return [select("visit", "Visit", vOpts), select("activity", "Procedure", Array.isArray(at) ? aOpts.filter(([o]) => at.includes(o)) : aOpts)];
+        }
+        case "addVisit": return [input("visit", "New visit OID", "text", { ph: "SE.W20", size: 9 }), input("name", "Name", "text", { ph: "Week 20" }),
+          input("day", "Day", "number", { size: 5 }), input("before", "Days before", "number", { min: 0, size: 4 }), input("after", "Days after", "number", { min: 0, size: 4 }),
+          html`<label class="tc-de-f">Procedures <select multiple size="3" @change=${e => this.setChange(i, "activities", [...e.target.selectedOptions].map(o => o.value))}>
+            ${aOpts.map(([v, t]) => html`<option value=${v} ?selected=${(c.activities || []).includes(v)}>${t}</option>`)}</select></label>`];
+        case "removeVisit": return [select("visit", "Visit", vOpts.filter((_, j) => !visits[j].anchor))];
+        case "dose": return arms.length ? [select("arm", "Arm", arms.map(a => [a.oid, `${a.oid} · ${a.name || ""} (now ${a.plannedDose ?? "?"} ${a.doseUnit || ""})`])),
+          input("plannedDose", "Planned dose", "number", { min: 0, size: 6 }), input("doseUnit", "Unit", "text", { size: 4, ph: "mg" })]
+          : [html`<span class="tc-dim">Dose changes need an unblinded user.</span>`];
+        case "eligibility": return [input("criterion", "Criterion", "text", { ph: "IE.INC5" }), select("action", "Action", [["add", "Add"], ["remove", "Remove"]]),
+          select("category", "Kind", [["inclusion", "Inclusion"], ["exclusion", "Exclusion"]], "—"), input("text", "Text", "text", { size: 30 })];
+      }
+      return [];
+    }
+    render() {
+      const p = this.controller?.props; if (!p) return nothing;
+      this.init(p);
+      const w = this.work, d = p.design || {}, local = this.issues(), edited = JSON.stringify(w) !== this.original;
+      const server = edited ? [] : (p.problems || []), runs = Array.isArray(p.runs) ? p.runs : [];
+      const block = local.length > 0 || server.length > 0 || !p.canRun;
+      return html`<div class="tc-de">
+        <div class="tc-de-head">
+          <label class="tc-de-f">New version <input .value=${w.newVersion || ""} size="8" @input=${e => this.set("newVersion", e.target.value)}></label>
+          <label class="tc-de-f">Effective from <input type="date" .value=${w.effectiveFrom || ""} min=${d.effectiveFrom ?? nothing} @input=${e => this.set("effectiveFrom", e.target.value)}></label>
+          <label class="tc-de-f tc-de-grow">Title <input .value=${w.name || ""} @input=${e => this.set("name", e.target.value)}></label>
+          <span class="tc-dim">Amends ${d.version || "?"}${d.effectiveFrom ? ` (effective ${d.effectiveFrom})` : ""}${p.asOf ? ` · data as of ${p.asOf}` : ""}</span>
+        </div>
+        <label class="tc-de-f tc-de-why">Rationale <textarea rows="2" .value=${w.rationale || ""} placeholder="Why this change? Kept with the run." @input=${e => this.set("rationale", e.target.value)}></textarea></label>
+        <ol class="tc-de-list">
+          ${w.changes.map((c, i) => html`<li class="tc-de-row">
+            <label class="tc-de-f">Change <select @change=${e => this.setChange(i, "type", e.target.value)}>
+              ${CHANGE_TYPES.map(([v, t]) => html`<option value=${v} ?selected=${c.type === v}>${t}</option>`)}</select></label>
+            ${this.fields(p, c, i)}
+            <span class="tc-dim tc-de-now">${this.now(d, c)}</span>
+            <button type="button" class="tc-de-x" aria-label=${`Remove change ${i + 1}`} title="Remove this change" @click=${() => this.dropChange(i)}>×</button>
+          </li>`)}
+        </ol>
+        <div class="tc-de-bar">
+          <button type="button" @click=${() => this.addChange()}>+ Add a change</button>
+          ${edited ? html`<button type="button" @click=${() => this.reset()}>Undo my edits</button>` : nothing}
+          <button type="button" class="primary" ?disabled=${block || this.sent} @click=${() => this.run(p)}
+            title=${!p.canRun ? "Only an admin can run a what-if" : block ? "Fix the draft first" : "Replays the study with this draft in a sandbox (about 20 seconds)"}>
+            ${this.sent ? "Running…" : "Run what-if"}</button>
+          <span class="tc-dim">${p.canRun ? "Runs in a sandbox: the study's data doesn't change." : "Only an admin can run it."}</span>
+        </div>
+        ${local.length || server.length ? html`<ul class="tc-de-issues" role="status">${[...local, ...server.filter(s => !local.includes(s))].map(s => html`<li>${s}</li>`)}</ul>` : nothing}
+        ${edited ? html`<p class="tc-dim">Edited: the server checks the draft again when you run it.</p>` : nothing}
+        ${runs.length ? html`<p class="tc-dim">Runs from this draft: ${runs.map((r, i) => html`${i ? ", " : ""}<button type="button" class="tc-link"
+          @click=${() => this.context.dispatchAction({ event: { name: "open_whatif", context: { study: p.runAction.study, whatif: r.whatif } } })}>${String(r.ranAt || r.whatif).slice(0, 16).replace("T", " ")}</button>`)}</p>` : nothing}
+      </div>`;
+    }
+  }
+
   const impl = (api, el) => ({ ...api, tagName: el.tagName, element: el });
   const catalog = new Catalog(CATALOG_ID, "1.0", [impl(MetricCardApi, MetricCard), impl(DataTableApi, DataTable), impl(SubjectTimelineApi, SubjectTimeline),
-    impl(ChecklistApi, Checklist)]);
+    impl(ChecklistApi, Checklist), impl(DeltaEditorApi, DeltaEditor)]);
 
   // ---------------------------------------------------------------- export: CSV and print (PDF)
   // Both work from what the panel holds, which the server built for this user: a blinded user's panel never carries
   // treatment assignment. As a second guard, arm and dose columns are dropped for blinded users.
   const ARM_KEYS = new Set(["arm", "arms", "armName", "byArm", "product", "products", "treatment", "treatmentCode", "regimen", "doseAmount", "dose", "doses", "kit", "kits", "kitNumber", "lotNumber"]);
-  const tables = wrap => [...wrap.querySelectorAll("tc-data-table, tc-subject-timeline, tc-checklist")].map(el => el.exportRows?.()).filter(Boolean);
+  const tables = wrap => [...wrap.querySelectorAll("tc-data-table, tc-subject-timeline, tc-checklist, tc-delta-editor")].map(el => el.exportRows?.()).filter(Boolean);
   const csvCell = v => {
     let s = v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
     if (typeof v !== "number" && !/^-?\d+(\.\d+)?$/.test(s) && /^[=+\-@\t\r]/.test(s)) s = "'" + s;   // keep spreadsheets from running a cell as a formula
