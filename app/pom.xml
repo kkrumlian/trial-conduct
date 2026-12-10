@@ -53,6 +53,12 @@
         <targetPath>cypher</targetPath>
         <includes><include>checks.cypher</include><include>checks-keys.cypher</include></includes>
       </resource>
+      <!-- Amendment What-If: the re-consent and workload projections the core's verifier also runs -->
+      <resource>
+        <directory>../core/amendments</directory>
+        <targetPath>amendments</targetPath>
+        <includes><include>impact.cypher</include></includes>
+      </resource>
     </resources>
     <plugins>
       <plugin>

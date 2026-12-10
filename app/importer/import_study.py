@@ -7,11 +7,15 @@ same graph the command-line loaders make. It writes:
             record counts and the importers' notes; the app shows it before and after loading
 Design gaps can be filled in with --patch (the app's gaps screen writes it), and a study with no file at all can be
 typed in with --manual; both are JSON, described in apply_patch() and build_manual().
+--amend builds a draft protocol amendment instead (Amendment What-If): it reads the study's bundle (--base) and a
+delta (core/amendments/delta.schema.json), and writes a delta bundle that layers the new version on the study's
+bundle, with the sandbox's forward and hindsight stages (see core/loaders/amend.py).
 
 Usage:
   python3 import_study.py --core ../core --in auto=study.xml --out bundle.json.gz --report report.json [--patch gaps.json]
   python3 import_study.py --core ../core --in osb=Study_000017 ...      (OpenStudyBuilder: OSB_API_URL, OSB_TOKEN)
   python3 import_study.py --core ../core --manual study.json ...
+  python3 import_study.py --core ../core --amend delta.json --base study-bundle.json.gz --out delta-bundle.json.gz --report report.json
 Exit status 0 with ok=true in the report, or 2 with ok=false and an error in the report.
 """
 import argparse, datetime, gzip, io, json, contextlib, os, sys, time, traceback
@@ -25,6 +29,8 @@ ap.add_argument("--manual", help="a study typed in by hand (JSON)")
 ap.add_argument("--patch", help="design gaps filled in on the gaps screen (JSON)")
 ap.add_argument("--out", required=True)
 ap.add_argument("--report", required=True)
+ap.add_argument("--amend", help="a draft protocol amendment (delta JSON) to apply to --base")
+ap.add_argument("--base", help="with --amend: the study's data bundle (.json.gz)")
 ap.add_argument("--usdm-out", help="also save the design as USDM 4 JSON here (used for studies typed in by hand)")
 a = ap.parse_args()
 
@@ -58,6 +64,28 @@ except Exception as e:  # missing Python packages, or the core isn't where --cor
     done(2)
 
 T = lambda v: Literal(True, datatype=XSD.boolean)
+
+
+if a.amend:
+    try:
+        t0 = time.time()
+        import amend
+        delta = json.loads(Path(a.amend).read_text())
+        if not a.base:
+            raise ValueError("--amend needs --base, the study's bundle")
+        steps, rebind, rep = amend.apply(amend.Bundle.read(a.base), delta)
+        db = amend.delta_bundle(steps, rebind, delta, rep)
+        with gzip.open(a.out, "wt", encoding="utf-8") as fh:
+            json.dump(db, fh, separators=(",", ":"))
+        report.update({"ok": True, "amendment": rep, "counts": db["counts"], "seconds": round(time.time() - t0, 1)})
+        report["notes"] += rep["notes"]
+        done(0)
+    except SystemExit:
+        raise
+    except Exception as e:
+        report["error"] = str(e) or type(e).__name__
+        report["trace"] = traceback.format_exc(limit=6)
+        done(2)
 
 
 def visits_of(g, sid):

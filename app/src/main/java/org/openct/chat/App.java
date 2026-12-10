@@ -119,6 +119,7 @@ public final class App {
         server.createContext("/api/pins", Workspace::handlePins);
         server.createContext("/api/prep", Workspace::handlePrep);
         server.createContext("/api/findings", Findings::handle);
+        server.createContext("/api/whatif", WhatIf::handle);
         server.createContext("/api/subjects", ex -> {
             Access.Principal p = principal(ex);
             if (p == null) return;
