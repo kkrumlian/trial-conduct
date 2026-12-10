@@ -38,6 +38,7 @@ opens them with the `show_view` tool; buttons and rows open others.
 | **Adverse events** | "List the serious adverse events" | Cards: Adverse events, Serious, Treatment-emergent (filters). Table of AEs. | Row → **drawer** |
 | **Site scorecard** | "How are the sites doing?" | Table per site: subjects, visits, out of window, missed/unreported, missing forms, queries, AEs/SAEs, deviations. | Row → that site's **Deviations** (in place) |
 | **Subject timeline** | "Show me subject S01-1024's history", or any subject row | Header (status, site, arm*, dates, counts) and a timeline: consent, visits with window checks, AEs, deviations, queries, visits due. | **Open in graph**, **Adverse events**, **Deviations at S01** |
+| **Amendment impact** | After a what-if runs, or "Show what-if 20261210125306-923" | Changes, run details (effective date, data as-of, core commit, who ran it). Cards: Would have avoided, New findings, Must re-consent, Procedures, Window moves, All (each filters the table). Table: re-consent subjects by days to next visit, new and avoided findings, procedure changes per site and visit. | Row with a subject → **drawer** (subject timeline with the draft's effects on them) |
 | **Monitoring visit prep** | "Prepare my S01 visit" or the Prepare button | Cards: visits to chase, open deviations, safety items, open queries, data quality (each picks a section). Checklist with ticks saved per user and site, "Hide done", progress bar. | Item → **drawer**; **All deviations at S01**, **Visits due at S01** (in place) |
 
 \* Arm and dosing fields are hidden for blinded users everywhere, including exports.
@@ -60,4 +61,4 @@ opens them with the `show_view` tool; buttons and rows open others.
 ## Outside the browser
 
 - **MCP endpoint** (`/mcp`, OAuth): the same read-only tools for Claude and other MCP clients. No UI of its own.
-- **JSON APIs** behind the UI: `/api/ui/action`, `/api/findings`, `/api/pins`, `/api/prep`.
+- **JSON APIs** behind the UI: `/api/ui/action`, `/api/findings`, `/api/pins`, `/api/prep`, `/api/whatif`.

@@ -40,6 +40,8 @@ final class Views {
         VIEWS.put("study_overview", "study_overview");
         VIEWS.put("visit_prep", "visits_due");   // composite: also PREP_TOOLS and a fixed open-queries query
         VIEWS.put("findings", "run_rule_checks");   // the stored findings (Findings.java), from the same rules
+        VIEWS.put("amendment_impact", "run_rule_checks");   // a saved what-if (WhatIfViews.java): rules run in a sandbox
+        VIEWS.put("whatif_subject", "subject_timeline");    // one subject with a what-if's effects on them
         for (String tool : VIEWS.values())
             if (Access.UNBLINDING_TOOLS.contains(tool)) throw new IllegalStateException("view tool " + tool + " unblinds");
         for (String tool : PREP_TOOLS)
@@ -54,6 +56,7 @@ final class Views {
             String v = str(in.get(k));
             if (v != null && v.length() <= 80) out.put(k, v);
         }
+        if (WhatIf.validId(str(in.get("whatif")))) out.put("whatif", str(in.get("whatif")));
         Object d = in.get("days_ahead");
         if (d != null) try { out.put("days_ahead", Math.max(0, Math.min(365, Long.parseLong(String.valueOf(d).replaceAll("\\.0+$", ""))))); } catch (NumberFormatException ignored) { }
         if (Boolean.parseBoolean(String.valueOf(in.get("serious_only")))) out.put("serious_only", true);
@@ -67,10 +70,12 @@ final class Views {
             "site_visits_due", "visits_due",
             "subject_adverse_events", "adverse_events",
             "site_visit_prep", "visit_prep",
-            "study_findings", "findings");
+            "study_findings", "findings",
+            "open_whatif", "amendment_impact",
+            "open_whatif_subject", "whatif_subject");
 
     /** Arguments an action may carry; anything else in its context is dropped. */
-    static final Set<String> ACTION_ARGS = Set.of("subject", "study", "site");
+    static final Set<String> ACTION_ARGS = Set.of("subject", "study", "site", "whatif");
 
     /** Fields that would show treatment assignment. Blinded panels never carry them, whatever a tool returns. */
     static final Set<String> ARM_FIELDS = Set.of("arm", "arms", "armName", "byArm", "onlyForArms", "product", "products",
@@ -92,13 +97,15 @@ final class Views {
         ObjectNode schema = fn.putObject("parameters").put("type", "object");
         ObjectNode props = schema.putObject("properties");
         ObjectNode view = props.putObject("view").put("type", "string").put("description",
-                "subject_timeline (needs subject), deviations, site_scorecard, visits_due, adverse_events, study_overview, visit_prep (needs site), findings");
+                "subject_timeline (needs subject), deviations, site_scorecard, visits_due, adverse_events, study_overview, visit_prep (needs site), findings, "
+                + "amendment_impact (needs whatif: a saved what-if's id), whatif_subject (needs subject and whatif)");
         ArrayNode e = view.putArray("enum");
         VIEWS.keySet().forEach(e::add);
         props.putObject("subject").put("type", "string").put("description", "Subject key, e.g. S01-1011 (subject_timeline; optional for adverse_events)");
         props.putObject("study").put("type", "string").put("description", "Study ID; omit for the selected study");
         props.putObject("site").put("type", "string").put("description", "Site ID, e.g. S03; omit for all sites");
         props.putObject("days_ahead").put("type", "integer").put("description", "visits_due: how far ahead to look (default 14)");
+        props.putObject("whatif").put("type", "string").put("description", "amendment_impact, whatif_subject: the id of a saved what-if");
         props.putObject("serious_only").put("type", "boolean").put("description", "adverse_events: only serious events");
         schema.putArray("required").add("view");
         ObjectNode def = App.M.createObjectNode().put("type", "function");
@@ -124,6 +131,8 @@ final class Views {
             return new Panel(Map.of("error", "subject_timeline needs a subject key"), null, null);
         if (view.equals("visit_prep")) return visitPrep(t, who, a);
         if (view.equals("findings")) return findings(t, who, a);
+        if (view.equals("amendment_impact")) return WhatIfViews.impact(t, who, a);
+        if (view.equals("whatif_subject")) return WhatIfViews.subject(t, who, a);
         Map<String, Object> result = Access.call(t.toolsFor(a), tool, a, who);
         if (result.containsKey("error")) return new Panel(result, null, null);
         JsonNode r = App.M.valueToTree(result);

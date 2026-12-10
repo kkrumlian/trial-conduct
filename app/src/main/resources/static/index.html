@@ -741,7 +741,7 @@ function drawPanel(d, panel, idx) {
 //  - a button that changes the scope (a site's deviations, visits due, visit prep, findings) replaces the panel in
 //    place, with a breadcrumb back to where it came from;
 //  - opening something already open (in the drawer, or earlier in the same breadcrumb) goes back to it instead.
-const DRAWER_ACTIONS = new Set(["open_subject"]);
+const DRAWER_ACTIONS = new Set(["open_subject", "open_whatif_subject"]);
 const sameAction = (a, b) => !!a && !!b && a.name === b.name && JSON.stringify(a.context || {}) === JSON.stringify(b.context || {});
 const fetchPanel = async a => (await api("POST", "/api/ui/action", { name: a.name, context: a.context })).panel;
 function openGraph(a) { if (a.context.subject) { closeDrawer(); location.hash = "#graph/" + encodeURIComponent(a.context.subject); } }

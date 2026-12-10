@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **Amendment impact panel.** Each what-if is saved (delta, as-of date, core commit, who ran it, results) and drawn as
+  a panel: would have avoided, new findings, re-consent by days to next visit, procedures per site, window moves; a
+  subject row opens the draft's effect on them in the drawer. `GET /api/whatif` lists a study's runs.
 - **Amendment What-If (sandbox).** `POST /api/whatif` runs a draft protocol amendment (a design delta: windows,
   activities, visits, dose, eligibility, effective date) against a study's own data in a scratch database: the rules
   run before and after, with visits from the effective date bound to the new version (forward) and with the window

@@ -14,10 +14,10 @@
   const pretty = c => String(c ?? "").replace(/^(DEV|VISIT|QUERY|SER|AE)_/, "").replace(/_/g, " ").toLowerCase();
 
   // ---------------------------------------------------------------- drill-down: a metric card filters the panel's table or checklist
-  // A filter is {all: true} (clear), {key, equals} or {key, blank: true}. The panel element keeps the active one, so a
+  // A filter is {all: true} (clear), {key, equals}, {key, blank: true} or {key, blank: false} (rows where it is set). The panel element keeps the active one, so a
   // table drawn after the click still picks it up.
   const panelOf = el => el.closest(".a2ui-panel");
-  const matches = (f, row) => !f || f.all ? true : f.blank ? blank(row[f.key]) : String(row[f.key]) === String(f.equals);
+  const matches = (f, row) => !f || f.all ? true : f.blank === true ? blank(row[f.key]) : f.blank === false ? !blank(row[f.key]) : String(row[f.key]) === String(f.equals);
   function drillable(el) {   // subscribes el.drill to its panel's drill-down; returns the unsubscribe function
     const panel = panelOf(el); if (!panel) return () => {};
     const on = e => { el.drill = e.detail && !e.detail.filter?.all ? e.detail : null; };

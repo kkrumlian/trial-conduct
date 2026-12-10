@@ -179,8 +179,15 @@ or removed, a planned dose per arm, eligibility criteria, and the date the new v
 
 Amendments are not retroactive, so results keep two lenses apart: *new findings* (forward: what the decision costs)
 and *would have avoided* (hindsight: evidence for the change, never a claim that live findings close). Findings are
-compared by rule and focus, the identity the findings store uses. Blinded users get no planned doses and no details
-of unblinding rules.
+compared by rule and focus, the identity the findings store uses. Blinded users get no planned doses and no findings
+of unblinding rules (a dose change's findings would show which subjects are on that arm).
+
+Each run is saved with its delta, data as-of date, core commit, who ran it and the results, in
+`DATA_DIR/tenants/<id>/whatifs/<study>/<id>.json`. `GET /api/whatif?study=ID` lists a study's runs and
+`GET /api/whatif/{id}` returns one; anyone who can see the study can view them. The **amendment impact** panel
+(view `amendment_impact`, returned with each run) draws a saved run: cards for findings the change would have avoided,
+new findings, subjects to re-consent, added procedures and window moves, each filtering one table; a row with a
+subject opens it in the drawer with the draft's effects on them (`whatif_subject`). Pinning it to Home keeps that run.
 
 Check the sandbox against the planted deltas the core verifier also checks (`core/amendments/planted`):
 
