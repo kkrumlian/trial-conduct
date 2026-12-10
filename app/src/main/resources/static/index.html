@@ -68,6 +68,24 @@ details.tool pre{margin:0;border-top:1px solid var(--line);padding:8px 10px;max-
 .a2ui-panel a2ui-basic-row{display:flex;flex-wrap:wrap;gap:8px}
 .a2ui-panel .a2ui-button{font:inherit;font-size:13px;margin:6px 6px 0 0;border-radius:8px}
 .a2ui-panel .tc-loading{color:var(--muted);font-size:13px}
+/* panel navigation: a breadcrumb over a panel that was drilled into, and the side drawer that rows open in */
+.pslot{display:grid;gap:6px;min-width:0}
+.tc-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:13px;color:var(--muted)}
+.tc-crumbs button{font:inherit;border:0;background:none;color:var(--accent);padding:2px 4px;border-radius:6px;cursor:pointer}
+.tc-crumbs button:hover{background:var(--user)} .tc-crumbs [aria-current]{color:var(--ink);font-weight:600;padding:2px 4px}
+.tc-crumbs .sep{color:var(--muted)}
+.pslot .slot-msg{font-size:13px}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(680px,100vw);background:var(--panel);border-left:1px solid var(--line);
+  box-shadow:-8px 0 24px rgba(0,0,0,.10);z-index:40;display:flex;flex-direction:column}
+.drawer[hidden]{display:none}
+.drawer-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.drawer-head .tc-crumbs{flex:1;min-width:0}
+.drawer-head .x{font:inherit;font-size:20px;line-height:1;border:0;background:none;cursor:pointer;color:var(--muted);padding:4px 8px;border-radius:6px}
+.drawer-head .x:hover{background:var(--user)}
+.drawer-body{flex:1;overflow:auto;padding:12px;display:grid;align-content:start;gap:8px}
+.a2ui-panel.flash{animation:tcflash 1.2s ease-out}
+@keyframes tcflash{0%{box-shadow:0 0 0 3px var(--accent)}100%{box-shadow:0 0 0 0 transparent}}
+@media (prefers-reduced-motion:reduce){.a2ui-panel.flash{animation:none;outline:2px solid var(--accent)}}
 .tc-metric{min-width:120px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg)}
 .tc-metric-v{font-size:22px;font-weight:650;font-variant-numeric:tabular-nums;line-height:1.2}
 .tc-metric-l{font-size:13px;font-weight:600} .tc-metric-d{font-size:12px;color:var(--muted)}
@@ -132,7 +150,6 @@ button.tc-metric.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--
 .home .inner{max-width:980px;margin:0 auto;padding:20px max(16px,env(safe-area-inset-left)) 48px;display:grid;gap:14px}
 .home h2{margin:0;font-size:20px} .home .empty-state{color:var(--muted);border:1px dashed var(--line);border-radius:12px;padding:24px} .home .sub{margin:0;color:var(--muted);font-size:14px;max-width:72ch}
 .pin{display:grid;gap:8px;min-width:0}
-.pin .pin-more{display:grid;gap:8px}
 .pin-err{border:1px dashed var(--line);border-radius:12px;padding:12px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 /* print one panel (Export PDF): only #tc-print-root is printed */
 #tc-print-root{display:none}
@@ -549,6 +566,11 @@ a.graphlink{font-size:13px;color:var(--accent);text-decoration:none} a.graphlink
  <div class="studies"><div class="inner" id="settings"></div></div>
 </section>
 </div>
+<aside class="drawer" id="drawer" hidden aria-label="Details">
+  <div class="drawer-head"><nav class="tc-crumbs" aria-label="Where you are in the details"></nav>
+    <button class="x" type="button" title="Close (Esc)" aria-label="Close the details">×</button></div>
+  <div class="drawer-body"></div>
+</aside>
 <script src="/vendor/marked/marked.umd.js"></script>
 <script src="/vendor/dompurify/purify.min.js"></script>
 <script src="/vendor/cytoscape/cytoscape.min.js"></script>
@@ -649,6 +671,7 @@ function selectStudy(sid, byUser) {
   studyChanged(byUser);
 }
 function studyChanged(byUser) {
+  closeDrawer();
   // chat: a study change starts a new chat in that study; the sidebar lists the study's chats
   if (byUser) newChat(false);
   else if (!history.length) empty();
@@ -710,8 +733,103 @@ function render() {
 function clearPanels() { panelDisposers.forEach(f => f()); panelDisposers = []; }
 function drawPanel(d, panel, idx) {
   if (!window.TCUI) return;
-  panelDisposers.push(TCUI.render(d.querySelector(".ui"), panel, a => panelAction(d, a, idx), panelTools(panel, true)));
+  makeSlot(d.querySelector(".ui"), panel, p => panelTools(p, true), panelDisposers);
 }
+
+// ---- panel navigation. A click in a panel never adds a panel below it:
+//  - a row (open_subject) opens in the side drawer, which keeps its own breadcrumb;
+//  - a button that changes the scope (a site's deviations, visits due, visit prep, findings) replaces the panel in
+//    place, with a breadcrumb back to where it came from;
+//  - opening something already open (in the drawer, or earlier in the same breadcrumb) goes back to it instead.
+const DRAWER_ACTIONS = new Set(["open_subject"]);
+const sameAction = (a, b) => !!a && !!b && a.name === b.name && JSON.stringify(a.context || {}) === JSON.stringify(b.context || {});
+const fetchPanel = async a => (await api("POST", "/api/ui/action", { name: a.name, context: a.context })).panel;
+function openGraph(a) { if (a.context.subject) { closeDrawer(); location.hash = "#graph/" + encodeURIComponent(a.context.subject); } }
+function drawCrumbs(nav, stack, go) {
+  nav.innerHTML = "";
+  stack.forEach((e, i) => {
+    if (i) { const s = document.createElement("span"); s.className = "sep"; s.textContent = "›"; s.setAttribute("aria-hidden", "true"); nav.append(s); }
+    const label = e.panel.title || "Panel";
+    if (i === stack.length - 1) { const c = document.createElement("span"); c.textContent = label; c.setAttribute("aria-current", "location"); nav.append(c); }
+    else { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.title = "Back to " + label; b.onclick = () => go(i); nav.append(b); }
+  });
+}
+function flash(el) { el = el?.querySelector?.(".a2ui-panel") || el; if (!el) return; el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); }
+/**
+ * A place that shows one panel at a time, with a breadcrumb once it has been drilled into. `toolsFor(panel, isFirst)`
+ * gives the panel bar's buttons. Its disposer goes into `disposers`. Returns {reset(panel)}.
+ */
+function makeSlot(host, first, toolsFor, disposers) {
+  const slot = document.createElement("div"); slot.className = "pslot";
+  const nav = document.createElement("nav"); nav.className = "tc-crumbs"; nav.setAttribute("aria-label", "Where you are in this panel");
+  const area = document.createElement("div"); area.className = "pslot-area";
+  slot.append(nav, area); host.append(slot);
+  let stack = [{ panel: first, action: null }], dispose = null, busy = false;
+  const draw = focus => {
+    dispose?.(); area.innerHTML = "";
+    const top = stack[stack.length - 1];
+    nav.hidden = stack.length < 2;
+    drawCrumbs(nav, stack, i => { stack = stack.slice(0, i + 1); draw(true); });
+    dispose = TCUI.render(area, top.panel, onAction, toolsFor(top.panel, stack.length === 1));
+    if (focus) { slot.scrollIntoView({ block: "nearest", behavior: "smooth" }); (nav.querySelector("[aria-current]") || area).focus?.(); }
+  };
+  async function onAction(a) {
+    if (a.name === "open_graph") return openGraph(a);
+    if (DRAWER_ACTIONS.has(a.name)) return openDrawer(a);
+    const at = stack.findIndex(e => sameAction(e.action, a));
+    if (at >= 0) { stack = stack.slice(0, at + 1); draw(true); flash(area); return; }
+    if (busy) return; busy = true;
+    const wait = document.createElement("div"); wait.className = "tc-loading thinking slot-msg"; wait.textContent = "Loading"; area.prepend(wait);
+    try { stack.push({ panel: await fetchPanel(a), action: a }); draw(true); }
+    catch (e) { wait.className = "error slot-msg"; wait.textContent = e.message; setTimeout(() => wait.remove(), 6000); }
+    finally { busy = false; }
+  }
+  draw(false);
+  disposers.push(() => { dispose?.(); slot.remove(); });
+  return { reset(panel) { stack = [{ panel, action: null }]; draw(false); } };
+}
+// the drawer: one at a time, for the page; Esc or × closes it
+var drawer = { el: document.getElementById("drawer"), stack: [], dispose: null, opener: null, busy: false };
+drawer.nav = drawer.el.querySelector(".tc-crumbs"); drawer.body = drawer.el.querySelector(".drawer-body");
+drawer.el.querySelector(".x").onclick = () => closeDrawer();
+function drawDrawer() {
+  drawer.dispose?.(); drawer.body.innerHTML = "";
+  const top = drawer.stack[drawer.stack.length - 1];
+  drawCrumbs(drawer.nav, drawer.stack, i => { drawer.stack = drawer.stack.slice(0, i + 1); drawDrawer(); });
+  drawer.dispose = TCUI.render(drawer.body, top.panel, a => drawerAction(a), panelTools(top.panel, true));
+  drawer.body.scrollTop = 0;
+}
+async function drawerAction(a, fresh) {
+  if (a.name === "open_graph") return openGraph(a);
+  const at = drawer.stack.findIndex(e => sameAction(e.action, a));
+  if (at >= 0 && !fresh) { drawer.stack = drawer.stack.slice(0, at + 1); drawDrawer(); flash(drawer.body); return; }
+  if (drawer.busy) return; drawer.busy = true;
+  const wait = document.createElement("div"); wait.className = "tc-loading thinking"; wait.textContent = "Loading"; drawer.body.prepend(wait);
+  try {
+    const panel = await fetchPanel(a);
+    drawer.stack = fresh ? [{ panel, action: a }] : [...drawer.stack, { panel, action: a }];
+    drawDrawer();
+  } catch (e) { wait.className = "error"; wait.textContent = e.message; }
+  finally { drawer.busy = false; }
+}
+async function openDrawer(a) {
+  if (!drawer.el.hidden && drawer.stack.length && sameAction(drawer.stack[0].action, a)) {   // already open: show it again
+    if (drawer.stack.length > 1) { drawer.stack = drawer.stack.slice(0, 1); drawDrawer(); }
+    flash(drawer.body); drawer.el.querySelector(".x").focus(); return;
+  }
+  if (drawer.el.hidden) drawer.opener = document.activeElement;
+  drawer.el.hidden = false;
+  if (!drawer.stack.length) { drawer.body.innerHTML = `<div class="tc-loading thinking">Loading</div>`; drawer.nav.innerHTML = ""; }
+  await drawerAction(a, true);
+  drawer.el.querySelector(".x").focus();
+}
+function closeDrawer() {
+  if (!drawer || drawer.el.hidden) return;   // (var: may run before this part of the script)
+  drawer.dispose?.(); drawer.dispose = null; drawer.stack = []; drawer.body.innerHTML = ""; drawer.el.hidden = true;
+  if (drawer.opener?.isConnected) drawer.opener.focus(); drawer.opener = null;
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !drawer.el.hidden) { e.stopPropagation(); closeDrawer(); } }, true);
+window.addEventListener("hashchange", () => closeDrawer());
 // the buttons on a panel's bar: Pin (chat panels that carry their query), CSV, PDF
 function panelTools(panel, pinnable) {
   const tools = [];
@@ -732,21 +850,6 @@ if (window.TCUI) TCUI.hooks = {
   loadChecks: async (s, site) => (await api("GET", `/api/prep?study=${encodeURIComponent(s)}&site=${encodeURIComponent(site)}`)).done,
   saveCheck: async (s, site, item, done) => (await api("POST", "/api/prep", { study: s, site, item, done })).done
 };
-async function panelAction(d, a, idx) {
-  if (a.name === "open_graph") { if (a.context.subject) location.hash = "#graph/" + encodeURIComponent(a.context.subject); return; }
-  const box = d.querySelector(".ui"), wait = document.createElement("div");
-  wait.className = "tc-loading thinking"; wait.textContent = "Loading"; box.append(wait); wait.scrollIntoView({ block: "nearest" });
-  try {
-    const r = await fetch("/api/ui/action", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: a.name, context: a.context, chatId, after: idx }) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-    wait.remove();
-    const m = history[idx]; if (m) (m.ui = m.ui || []).push(j.panel);
-    drawPanel(d, j.panel, idx);
-    box.lastElementChild?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  } catch (e) { wait.className = "error"; wait.textContent = e.message; }
-}
 const graphLinks = subjects => [...subjects].map(s => `<p><a class="graphlink" href="#graph/${encodeURIComponent(s)}">View ${esc(s)} in the graph →</a></p>`).join("");
 const scroll = () => { const m = $("#main"); m.scrollTop = m.scrollHeight; };
 function toolRow(box, ev) {
@@ -816,6 +919,7 @@ $("#newchat").onclick = () => { if (busy) return; newChat(true); };
 
 // ------------------------------------------------------------------ sidebar: studies, each with its saved chats
 function newChat(go) {
+  closeDrawer();
   chatId = null; history = []; empty(); chatTab(); renderSide();
   if (go || location.hash.startsWith("#chat/")) location.hash = "#chat";
   if (go) input.focus();
@@ -1225,10 +1329,9 @@ async function loadHomeFindings(my) {
   catch (e) { if (my === homeLoad) el.innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
   if (my !== homeLoad) return;
   el.innerHTML = "";
-  const more = document.createElement("div"); more.className = "pin-more";
-  homeDisposers.push(TCUI.render(el, panel, a => pinAction(more, a), [
-    { label: "Refresh", title: "Load the findings again", run: () => loadHomeFindings(homeLoad) }, ...panelTools(panel, false)]));
-  el.append(more);
+  makeSlot(el, panel, (p, first) => first
+    ? [{ label: "Refresh", title: "Load the findings again", run: () => loadHomeFindings(homeLoad) }, ...panelTools(p, false)]
+    : panelTools(p, true), homeDisposers);
 }
 async function drawPin(el, p, i, pins) {
   el.innerHTML = `<div class="tc-loading thinking">Running ${esc(p.title)}</div>`;
@@ -1246,24 +1349,11 @@ async function drawPin(el, p, i, pins) {
   }
   el.innerHTML = "";
   panel.title = p.title;
-  const more = document.createElement("div"); more.className = "pin-more";
-  homeDisposers.push(TCUI.render(el, panel, a => pinAction(more, a), [...tools, ...panelTools(panel, false)]));
-  el.append(more);
+  makeSlot(el, panel, (x, first) => first ? [...tools, ...panelTools(x, false)] : panelTools(x, true), homeDisposers);
   if (homeFocus && homeFocus.id === p.id) {
     const b = [...el.querySelectorAll(".tc-panel-bar button")].find(x => x.textContent === homeFocus.label && !x.disabled) || el.querySelector(".tc-panel-bar button:not([disabled])");
     homeFocus = null; b?.focus();
   }
-}
-// a row or button in a pinned panel opens its panel under the pin (not saved)
-async function pinAction(more, a) {
-  if (a.name === "open_graph") { if (a.context.subject) location.hash = "#graph/" + encodeURIComponent(a.context.subject); return; }
-  more.innerHTML = `<div class="tc-loading thinking">Loading</div>`;
-  try {
-    const j = await api("POST", "/api/ui/action", { name: a.name, context: a.context });
-    more.innerHTML = "";
-    homeDisposers.push(TCUI.render(more, j.panel, x => pinAction(more, x), [{ label: "Close", title: "Close this panel", run: () => { more.innerHTML = ""; } }, ...panelTools(j.panel, true)]));
-    more.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  } catch (e) { more.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
 }
 async function movePin(pins, i, dir) {
   const ids = pins.map(p => p.id), j = i + dir; if (j < 0 || j >= ids.length) return;

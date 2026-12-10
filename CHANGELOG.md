@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Panel navigation.** Clicking in a panel no longer stacks new panels under it. Subject rows open in a side drawer
+  with a breadcrumb (× or Esc closes it); scope buttons such as a site's deviations or visit prep replace the panel in
+  place with a breadcrumb back; opening something already open goes back to it. Chats save the answer's panels only,
+  not every drill-down. See [app/README.md](app/README.md#answers-as-panels-a2ui).
 - **Findings.** Rule results are now kept as findings (one per rule and record, linked to the record and the evidence
   the rule matched) with a status and a history: opened, last seen, resolved, reopened. The rules run at startup, after
   each load, every day at 00:05 and on demand, and each run compares its results with the stored findings. Each
