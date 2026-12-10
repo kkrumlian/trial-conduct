@@ -80,6 +80,8 @@ OPENAI_API_KEY=sk-... APP_PASSWORD=change-me java -jar target/open-ct-chat.jar  
 | `ARCADEDB_ALLOW_WIPE` | `false` | remote mode: must be `true` as well before `LOAD_ON_START=always` may wipe the remote database |
 | `BUNDLE` | (bundle in the jar) | path to a different `.json.gz` bundle |
 | `MAX_TOOL_ROUNDS`, `MAX_TOOL_CHARS` | `8`, `60000` | limits per question |
+| `WHATIF_ENABLED` | `true` | Amendment What-If: simulate a draft protocol amendment on a study's data in a sandbox (see [Amendment What-If](#amendment-what-if)) |
+| `CT_CORE_COMMIT` | git in the core | the core commit saved with each what-if (set it in images, which have no git) |
 | `A2UI_ENABLED` | `true` | chat answers can include interactive panels (see [Answers as panels](#answers-as-panels-a2ui)) |
 | `SOURCES_DIR` | (copies in the jar) | a folder of ODM files + `manifest.json` to show as the studies' files instead |
 | `CT_PYTHON`, `CT_CORE_DIR`, `CT_IMPORTER` | `python3`, `../core`, `importer/import_study.py` | how New study runs the Python importers (see [New study](#new-study)); `OSB_API_URL` / `OSB_TOKEN` for OpenStudyBuilder |
@@ -155,6 +157,39 @@ last run (each card filters the table), and every finding with its status, rule,
 a subject opens it. The study overview panel has a Findings button, and in chat "what's new since yesterday?" shows
 the same panel. `GET /api/findings?study=X` returns them as JSON. Blinded users see the rules that would unblind
 (arm, product or planned dose) without their detail or evidence, as in `run_rule_checks`.
+
+## Amendment What-If
+
+Test a draft protocol amendment against the study's own data before approving it. A draft is a **delta**
+(`core/amendments/delta.schema.json`): visit window changes, activities added to or removed from a visit, visits added
+or removed, a planned dose per arm, eligibility criteria, and the date the new version takes effect.
+
+`POST /api/whatif` (admins) with a delta runs it in a sandbox:
+
+1. `importer/import_study.py --amend` (core `loaders/amend.py`) copies the study's current version into a new
+   protocol version that supersedes it and applies the changes, as a delta bundle.
+2. A scratch embedded ArcadeDB under `DATA_DIR/tenants/<id>/whatif/<run>` is loaded with the study's bundle and every
+   rule runs (baseline), as of the date the study's findings use.
+3. The delta bundle is loaded and visits on or after the effective date are bound to the new version (**forward**);
+   the rules run again, and the impact queries (`core/amendments/impact.cypher`) list subjects to re-consent and
+   remaining procedures per site, old version against new.
+4. The window changes are written onto earlier versions (**hindsight**) and the rules run a third time.
+5. The scratch database is deleted. The live graph, its findings and its load lock are never touched; one what-if
+   runs per tenant at a time. Studies loaded outside the app have no bundle and can't be simulated.
+
+Amendments are not retroactive, so results keep two lenses apart: *new findings* (forward: what the decision costs)
+and *would have avoided* (hindsight: evidence for the change, never a claim that live findings close). Findings are
+compared by rule and focus, the identity the findings store uses. Blinded users get no planned doses and no details
+of unblinding rules.
+
+Check the sandbox against the planted deltas the core verifier also checks (`core/amendments/planted`):
+
+```bash
+cd app && mvn -q compile dependency:build-classpath -Dmdep.outputFile=cp.txt
+java -cp target/classes:$(cat cp.txt) org.openct.chat.WhatIf --check ../core/amendments/planted
+```
+
+A run on SYN-NEURO-301 takes about 20 s.
 
 ## Demo study
 

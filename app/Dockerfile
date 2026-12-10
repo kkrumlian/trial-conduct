@@ -6,6 +6,7 @@ WORKDIR /src
 COPY app/pom.xml app/pom.xml
 RUN cd app && mvn -q -B dependency:go-offline
 COPY core/cypher/checks.cypher core/cypher/checks-keys.cypher core/cypher/
+COPY core/amendments/impact.cypher core/amendments/
 COPY app/src app/src
 RUN cd app && mvn -q -B package -DskipTests
 
@@ -19,6 +20,10 @@ COPY --from=build /src/app/target/lib ./lib
 COPY --from=build /src/app/target/open-ct-chat.jar ./
 COPY core ./core
 COPY app/importer ./importer
+# Amendment What-If records the core commit with each run; the image has no git, so pass it in:
+#   docker build --build-arg CT_CORE_COMMIT=$(git -C core rev-parse --short=12 HEAD) ...
+ARG CT_CORE_COMMIT=unknown
+ENV CT_CORE_COMMIT=${CT_CORE_COMMIT}
 ENV CT_PYTHON=/opt/py/bin/python CT_CORE_DIR=/opt/trial-conduct-chat/core CT_IMPORTER=/opt/trial-conduct-chat/importer/import_study.py
 USER appuser
 ENV DATA_DIR=/data PORT=3000

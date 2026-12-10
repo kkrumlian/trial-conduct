@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- **Amendment What-If (sandbox).** `POST /api/whatif` runs a draft protocol amendment (a design delta: windows,
+  activities, visits, dose, eligibility, effective date) against a study's own data in a scratch database: the rules
+  run before and after, with visits from the effective date bound to the new version (forward) and with the window
+  changes applied to past visits (hindsight), plus re-consent and workload projections. The live graph and findings
+  are never written to. `WHATIF_ENABLED=false` turns it off. See [app/README.md](app/README.md#amendment-what-if).
 - **Panel navigation.** Clicking in a panel no longer stacks new panels under it. Subject rows open in a side drawer
   with a breadcrumb (× or Esc closes it); scope buttons such as a site's deviations or visit prep replace the panel in
   place with a breadcrumb back; opening something already open goes back to it. Chats save the answer's panels only,
