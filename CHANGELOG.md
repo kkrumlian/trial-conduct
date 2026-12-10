@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Compare what-ifs and Transition Watch.** An impact panel can be compared with the study's other recent runs, measure
+  by measure (`whatif_compare`), with a warning when the runs aren't like for like. Home shows **Transition Watch** once a
+  newer protocol version is in effect: subjects not yet re-consented, visits held under an older version after the
+  effective date, and sites lagging the study's re-consent share (`transition_watch`).
 - **Drafting an amendment from chat.** Admins can say what they want to change ("widen the Week 8 window to ±7 days
   from 15 January"); the chat's `propose_amendment` tool turns it into a draft delta, checks it against the current
   protocol and shows it as an editable panel (`amendment_draft`). It never runs anything: **Run what-if** on the panel

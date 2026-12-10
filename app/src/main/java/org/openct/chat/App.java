@@ -528,6 +528,8 @@ public final class App {
               For what is open, new or resolved over time ("what's new since yesterday", "open findings"), call show_view with view findings.
               When the user proposes a protocol change ("what if we widen the Week 8 window to ±7 days"), call propose_amendment if you
               have it: the user gets the draft to check and run. Never call a what-if run yourself; amendment_impact shows a saved run.
+              For how the study is moving onto its newest protocol version (who still needs re-consent, lagging sites), call show_view
+              with view transition_watch; to set two saved what-ifs side by side, view whatif_compare.
               Then answer in a few sentences with the key evidence; don't repeat the panel's table in Markdown.""";
 
     /** Tools whose definition has a `study` parameter: the selected study is filled in when the model leaves it out. */

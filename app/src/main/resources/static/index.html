@@ -66,6 +66,7 @@ details.tool pre{margin:0;border-top:1px solid var(--line);padding:8px 10px;max-
 .a2ui-panel a2ui-surface,.a2ui-panel a2ui-basic-column{display:block;min-width:0}
 .a2ui-panel #heading,.a2ui-panel a2ui-basic-text:first-child{font-size:15px;margin:0 0 6px;display:block}
 .a2ui-panel a2ui-basic-row{display:flex;flex-wrap:wrap;gap:8px}
+.a2ui-panel a2ui-basic-column > a2ui-basic-text > .a2ui-text{display:block;margin:0 0 4px}   /* a text in a column is a line of its own */
 .a2ui-panel .a2ui-button{font:inherit;font-size:13px;margin:6px 6px 0 0;border-radius:8px}
 .a2ui-panel .tc-loading{color:var(--muted);font-size:13px}
 /* panel navigation: a breadcrumb over a panel that was drilled into, and the side drawer that rows open in */
@@ -464,6 +465,7 @@ a.graphlink{font-size:13px;color:var(--accent);text-decoration:none} a.graphlink
 <section class="view" id="view-home" hidden>
  <div class="home"><div class="inner">
   <div><h2 id="home-title">Home</h2><p class="sub">The study's findings, then the panels you pinned from chat answers. Each one runs again, with today's data, every time you open Home.</p></div>
+  <div id="home-transition" class="pin" hidden></div>
   <div id="home-findings" class="pin"></div>
   <div id="pins" style="display:grid;gap:14px"></div>
  </div></div>
@@ -1327,6 +1329,7 @@ async function loadHome() {
   homeDisposers.forEach(f => f()); homeDisposers = [];
   box.innerHTML = `<div class="thinking">Loading your pins</div>`;
   loadHomeFindings(my);
+  loadHomeTransition(my);
   let pins;
   try { pins = (await api("GET", "/api/pins?study=" + encodeURIComponent(key))).pins || []; }
   catch (e) { box.innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
@@ -1351,6 +1354,21 @@ async function loadHomeFindings(my) {
   el.innerHTML = "";
   makeSlot(el, panel, (p, first) => first
     ? [{ label: "Refresh", title: "Load the findings again", run: () => loadHomeFindings(homeLoad) }, ...panelTools(p, false)]
+    : panelTools(p, true), homeDisposers);
+}
+// Transition Watch: once a newer protocol version is in effect, who still needs re-consent and which sites lag.
+// A study with one version in effect has nothing to watch: the box stays hidden.
+async function loadHomeTransition(my) {
+  const el = document.getElementById("home-transition");
+  el.innerHTML = ""; el.hidden = true;
+  if (!study || !hasSubjects()) return;
+  let panel;
+  try { panel = (await api("POST", "/api/ui/action", { name: "study_transition", context: { study } })).panel; }
+  catch (e) { return; }
+  if (my !== homeLoad) return;
+  el.hidden = false;
+  makeSlot(el, panel, (p, first) => first
+    ? [{ label: "Refresh", title: "Load Transition Watch again", run: () => loadHomeTransition(homeLoad) }, ...panelTools(p, false)]
     : panelTools(p, true), homeDisposers);
 }
 async function drawPin(el, p, i, pins) {

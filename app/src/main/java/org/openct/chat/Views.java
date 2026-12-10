@@ -43,6 +43,8 @@ final class Views {
         VIEWS.put("amendment_impact", "run_rule_checks");   // a saved what-if (WhatIfViews.java): rules run in a sandbox
         VIEWS.put("whatif_subject", "subject_timeline");    // one subject with a what-if's effects on them
         VIEWS.put("amendment_draft", "schedule_of_activities");   // a drafted amendment, editable, not run (WhatIfDraft.java)
+        VIEWS.put("whatif_compare", "run_rule_checks");     // two saved what-ifs side by side (WhatIfViews.java)
+        VIEWS.put("transition_watch", "study_overview");    // the study's move onto its newest protocol version (TransitionWatch.java)
         for (String tool : VIEWS.values())
             if (Access.UNBLINDING_TOOLS.contains(tool)) throw new IllegalStateException("view tool " + tool + " unblinds");
         for (String tool : PREP_TOOLS)
@@ -59,6 +61,7 @@ final class Views {
         }
         if (WhatIf.validId(str(in.get("whatif")))) out.put("whatif", str(in.get("whatif")));
         if (WhatIf.validId(str(in.get("draft")))) out.put("draft", str(in.get("draft")));
+        if (WhatIf.validId(str(in.get("against")))) out.put("against", str(in.get("against")));
         Object d = in.get("days_ahead");
         if (d != null) try { out.put("days_ahead", Math.max(0, Math.min(365, Long.parseLong(String.valueOf(d).replaceAll("\\.0+$", ""))))); } catch (NumberFormatException ignored) { }
         if (Boolean.parseBoolean(String.valueOf(in.get("serious_only")))) out.put("serious_only", true);
@@ -66,19 +69,21 @@ final class Views {
     }
 
     /** Actions a panel may send, and the view each one opens. open_graph is handled in the page (it only navigates). */
-    static final Map<String, String> ACTIONS = Map.of(
-            "open_subject", "subject_timeline",
-            "site_deviations", "deviations",
-            "site_visits_due", "visits_due",
-            "subject_adverse_events", "adverse_events",
-            "site_visit_prep", "visit_prep",
-            "study_findings", "findings",
-            "open_whatif", "amendment_impact",
-            "open_whatif_subject", "whatif_subject",
-            "open_draft", "amendment_draft");
+    static final Map<String, String> ACTIONS = Map.ofEntries(
+            Map.entry("open_subject", "subject_timeline"),
+            Map.entry("site_deviations", "deviations"),
+            Map.entry("site_visits_due", "visits_due"),
+            Map.entry("subject_adverse_events", "adverse_events"),
+            Map.entry("site_visit_prep", "visit_prep"),
+            Map.entry("study_findings", "findings"),
+            Map.entry("open_whatif", "amendment_impact"),
+            Map.entry("open_whatif_subject", "whatif_subject"),
+            Map.entry("open_draft", "amendment_draft"),
+            Map.entry("compare_whatif", "whatif_compare"),
+            Map.entry("study_transition", "transition_watch"));
 
     /** Arguments an action may carry; anything else in its context is dropped. */
-    static final Set<String> ACTION_ARGS = Set.of("subject", "study", "site", "whatif", "draft");
+    static final Set<String> ACTION_ARGS = Set.of("subject", "study", "site", "whatif", "draft", "against");
 
     /** Fields that would show treatment assignment. Blinded panels never carry them, whatever a tool returns. */
     static final Set<String> ARM_FIELDS = Set.of("arm", "arms", "armName", "byArm", "onlyForArms", "product", "products",
@@ -91,6 +96,8 @@ final class Views {
                 subject's visit timeline, with buttons to drill in (open a subject, a site's deviations). Use it when the answer is a list \
                 (deviations, visits due, adverse events, sites) or one subject's history. It returns the same data as the matching tool \
                 (subject_timeline, deviation_log, site_scorecard, visits_due, adverse_events, study_overview), so don't call that tool too. \
+                transition_watch shows, once an amendment is in effect, subjects not yet re-consented, visits held under an older \
+                version and lagging sites. whatif_compare puts two saved what-ifs side by side. \
                 findings is the study's findings list: every rule result kept over time (open, new since the last run, resolved), \
                 for "what's open", "what's new", "what changed since yesterday". \
                 visit_prep is a monitoring visit prep pack for one site ("prepare my S01 visit"): a checklist the user ticks off of overdue \
@@ -101,7 +108,8 @@ final class Views {
         ObjectNode props = schema.putObject("properties");
         ObjectNode view = props.putObject("view").put("type", "string").put("description",
                 "subject_timeline (needs subject), deviations, site_scorecard, visits_due, adverse_events, study_overview, visit_prep (needs site), findings, "
-                + "amendment_impact (needs whatif: a saved what-if's id), whatif_subject (needs subject and whatif), amendment_draft (needs draft: a draft's id)");
+                + "amendment_impact (needs whatif: a saved what-if's id), whatif_subject (needs subject and whatif), amendment_draft (needs draft: a draft's id), "
+                + "whatif_compare (needs whatif and against: two saved what-ifs), transition_watch (the study's move onto its newest protocol version)");
         ArrayNode e = view.putArray("enum");
         VIEWS.keySet().forEach(e::add);
         props.putObject("subject").put("type", "string").put("description", "Subject key, e.g. S01-1011 (subject_timeline; optional for adverse_events)");
@@ -110,6 +118,7 @@ final class Views {
         props.putObject("days_ahead").put("type", "integer").put("description", "visits_due: how far ahead to look (default 14)");
         props.putObject("whatif").put("type", "string").put("description", "amendment_impact, whatif_subject: the id of a saved what-if");
         props.putObject("draft").put("type", "string").put("description", "amendment_draft: the id of a drafted amendment");
+        props.putObject("against").put("type", "string").put("description", "whatif_compare: the second saved what-if's id");
         props.putObject("serious_only").put("type", "boolean").put("description", "adverse_events: only serious events");
         schema.putArray("required").add("view");
         ObjectNode def = App.M.createObjectNode().put("type", "function");
@@ -138,6 +147,8 @@ final class Views {
         if (view.equals("amendment_impact")) return WhatIfViews.impact(t, who, a);
         if (view.equals("whatif_subject")) return WhatIfViews.subject(t, who, a);
         if (view.equals("amendment_draft")) return WhatIfDraft.panel(t, who, a);
+        if (view.equals("whatif_compare")) return WhatIfViews.compare(t, who, a);
+        if (view.equals("transition_watch")) return TransitionWatch.panel(t, who, a);
         Map<String, Object> result = Access.call(t.toolsFor(a), tool, a, who);
         if (result.containsKey("error")) return new Panel(result, null, null);
         JsonNode r = App.M.valueToTree(result);

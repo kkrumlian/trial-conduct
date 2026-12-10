@@ -70,7 +70,11 @@ final class WhatIfViews {
         ObjectNode top = b.basic("top", "Column");   // a Column keeps the caption under the changes, not beside them
         top.putArray("children").add("changes").add("meta");
         top.put("align", "start");
-        b.root(b.heading(head), "top", metrics, "table");
+        List<String> parts = new ArrayList<>(List.of(b.heading(head), "top", metrics));
+        String cmp = compareButtons(t, who, b, sid, id);
+        if (cmp != null) parts.add(cmp);
+        parts.add("table");
+        b.root(parts.toArray(String[]::new));
         Map<String, Object> result = new LinkedHashMap<>(WhatIf.headline(r));
         result.put("note", "New findings are what the decision costs (from the effective date). Would have avoided is hindsight: "
                 + "evidence for the change, not findings that close. " + SCOPE);
@@ -179,13 +183,15 @@ final class WhatIfViews {
         b.basic("draft_note", "Text").put("variant", "caption").put("text", effects);
         b.table("draft", null, List.of(col("kind", "Kind", "text"), col("what", "What", "text"), col("detail", "Detail", "long"),
                 col("daysToNext", "Days to next visit", "number")), null, List.of(), null);
+        ObjectNode top = b.basic("draft_top", "Column");   // the note under the heading, not beside it
+        top.putArray("children").add("draft_head").add("draft_note");
+        top.put("align", "start");
         // the timeline view built a root; put the draft section right under its heading
         for (JsonNode c : b.components)
             if ("root".equals(c.path("id").asText())) {
                 ArrayNode ch = (ArrayNode) c.get("children");
-                ch.insert(1, "draft_head");
-                ch.insert(2, "draft_note");
-                ch.insert(3, "draft");
+                ch.insert(1, "draft_top");
+                ch.insert(2, "draft");
             }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("subject", full);
@@ -193,6 +199,115 @@ final class WhatIfViews {
         result.put("effects", mine.stream().map(x -> Map.of("kind", x.get("kind"), "what", String.valueOf(x.get("what")), "detail", String.valueOf(x.get("detail")))).toList());
         return new Panel(result, b.messages(), "Draft " + r.get("newVersion") + " · " + short_(full), "whatif_subject",
                 Map.of("study", sid, "subject", short_(full), "whatif", String.valueOf(r.get("id"))));
+    }
+
+    // ------------------------------------------------------------------ comparing two runs (F9)
+    /** Buttons that compare this run with the study's other recent runs (up to three), or null when there are none. */
+    static String compareButtons(Tenant t, Access.Principal who, Builder b, String sid, String id) {
+        List<String> ids = new ArrayList<>();
+        int n = 0;
+        for (var h : WhatIf.list(t, sid, who)) {
+            if (id.equals(h.get("id"))) continue;
+            if (n == 3) break;
+            String when = String.valueOf(h.get("ranAt")).replace('T', ' ');
+            when = when.length() >= 16 ? when.substring(5, 16) : when;
+            ids.add(b.button("cmp" + n++, "Compare with " + h.get("newVersion") + " · " + when, "compare_whatif",
+                    Map.of("study", sid, "whatif", id, "against", String.valueOf(h.get("id"))), false));
+        }
+        return ids.isEmpty() ? null : b.row("compare", ids);
+    }
+
+    /** whatif_compare: two saved runs side by side, measure by measure (whatif is the first, against the second). */
+    static Panel compare(Tenant t, Access.Principal who, Map<String, Object> a) {
+        Map<String, Object> ra = record(t, who, a);
+        Map<String, Object> rb = record(t, who, Map.of("study", a.getOrDefault("study", ""), "whatif", String.valueOf(a.get("against"))));
+        if (ra == null || rb == null) return missing("Compare needs two saved what-ifs of the same study (whatif and against).");
+        if (!String.valueOf(ra.get("study")).equals(String.valueOf(rb.get("study")))) return missing("Those what-ifs are for different studies.");
+        String sid = String.valueOf(ra.get("study"));
+        Map<String, long[]> m = new LinkedHashMap<>();   // group|measure -> {a, b}
+        tally(m, impactRows(ra), ra, 0);
+        tally(m, impactRows(rb), rb, 1);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (var e : m.entrySet()) {
+            String[] gm = e.getKey().split("\\|", 2);
+            long[] v = e.getValue();
+            Map<String, Object> x = new LinkedHashMap<>();
+            x.put("group", gm[0]);
+            x.put("measure", gm[1]);
+            x.put("a", v[0]);
+            x.put("b", v[1]);
+            x.put("diff", v[1] - v[0]);
+            x.put("differs", v[0] != v[1]);
+            rows.add(x);
+        }
+        List<String> order = List.of("Headline", "New findings", "Would have avoided", "Re-consent by site");
+        rows.sort(Comparator.comparing((Map<String, Object> x) -> order.indexOf(String.valueOf(x.get("group"))))
+                .thenComparing(x -> "Headline".equals(x.get("group")) ? "" : String.valueOf(x.get("measure"))));
+        Builder b = new Builder(newSurfaceId("whatif_compare"));
+        b.data.set("rows", App.M.valueToTree(rows));
+        b.data.put("study", sid);
+        String la = label(ra), lb = label(rb);
+        long differ = rows.stream().filter(x -> Boolean.TRUE.equals(x.get("differs"))).count();
+        String metrics = b.row("metrics", List.of(
+                b.metric("m_head", "Headline", rows.stream().filter(x -> "Headline".equals(x.get("group"))).count(), "the impact panel's cards", "neutral", eq("group", "Headline")),
+                b.metric("m_new", "New findings by rule", rows.stream().filter(x -> "New findings".equals(x.get("group"))).count(), "rules", "neutral", eq("group", "New findings")),
+                b.metric("m_avoid", "Avoided by rule", rows.stream().filter(x -> "Would have avoided".equals(x.get("group"))).count(), "rules", "neutral", eq("group", "Would have avoided")),
+                b.metric("m_site", "Re-consent by site", rows.stream().filter(x -> "Re-consent by site".equals(x.get("group"))).count(), "sites", "neutral", eq("group", "Re-consent by site")),
+                b.metric("m_diff", "Differ", differ, "measures where the drafts differ", differ > 0 ? "warn" : "ok", eq("differs", true)),
+                b.metric("m_all", "All", rows.size(), "every measure", "neutral", all())));
+        b.table("table", null, List.of(col("group", "Group", "text"), col("measure", "Measure", "text"),
+                col("a", "A: " + ra.get("newVersion"), "number"), col("b", "B: " + rb.get("newVersion"), "number"), col("diff", "B − A", "number")),
+                null, List.of(), "A is " + la + ". B is " + lb + ". " + SCOPE);
+        List<String> warn = new ArrayList<>();
+        for (String k : List.of("asOf", "baseVersion", "coreCommit"))
+            if (!Objects.equals(ra.get(k), rb.get(k))) warn.add(k + " differs (" + ra.get(k) + " vs " + rb.get(k) + ")");
+        b.basic("a_txt", "Text").put("variant", "body").put("text", "**A** " + ra.get("newVersion") + ", effective " + ra.get("effectiveFrom") + ": " + String.join("; ", changes(ra)));
+        b.basic("b_txt", "Text").put("variant", "body").put("text", "**B** " + rb.get("newVersion") + ", effective " + rb.get("effectiveFrom") + ": " + String.join("; ", changes(rb)));
+        b.basic("w_txt", "Text").put("variant", "caption").put("text", warn.isEmpty() ? "Same data as-of date, base version and core commit: the numbers compare like for like."
+                : "Not like for like: " + String.join("; ", warn) + ".");
+        ObjectNode top = b.basic("top", "Column");
+        top.putArray("children").add("a_txt").add("b_txt").add("w_txt");
+        top.put("align", "start");
+        String back = b.row("open", List.of(
+                b.button("open_a", "Open A", "open_whatif", Map.of("study", sid, "whatif", String.valueOf(ra.get("id"))), false),
+                b.button("open_b", "Open B", "open_whatif", Map.of("study", sid, "whatif", String.valueOf(rb.get("id"))), false)));
+        b.root(b.heading("Compare what-ifs · " + sid + " A " + ra.get("newVersion") + " vs B " + rb.get("newVersion")), "top", metrics, back, "table");
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("a", WhatIf.headline(ra));
+        result.put("b", WhatIf.headline(rb));
+        result.put("differences", rows.stream().filter(x -> Boolean.TRUE.equals(x.get("differs"))).limit(40).toList());
+        if (!warn.isEmpty()) result.put("caveat", "Not like for like: " + String.join("; ", warn));
+        return new Panel(result, b.messages(), "Compare " + ra.get("newVersion") + " vs " + rb.get("newVersion") + " " + sid, "whatif_compare",
+                Map.of("study", sid, "whatif", String.valueOf(ra.get("id")), "against", String.valueOf(rb.get("id"))));
+    }
+
+    private static void tally(Map<String, long[]> m, List<Map<String, Object>> rows, Map<String, Object> r, int i) {
+        for (String k : List.of("Would have avoided", "New findings", "Must re-consent", "Procedures added", "Window moves"))
+            m.computeIfAbsent("Headline|" + k, x -> new long[2]);
+        for (var x : rows) {
+            String kind = String.valueOf(x.get("kind"));
+            switch (kind) {
+                case "Would have avoided" -> { m.computeIfAbsent("Headline|Would have avoided", k -> new long[2])[i]++;
+                    m.computeIfAbsent("Would have avoided|" + x.get("what"), k -> new long[2])[i]++; }
+                case "New finding" -> { m.computeIfAbsent("Headline|New findings", k -> new long[2])[i]++;
+                    m.computeIfAbsent("New findings|" + x.get("what"), k -> new long[2])[i]++; }
+                case "Re-consent" -> { m.computeIfAbsent("Headline|Must re-consent", k -> new long[2])[i]++;
+                    m.computeIfAbsent("Re-consent by site|" + (x.get("site") == null ? "no site" : x.get("site")), k -> new long[2])[i]++; }
+                default -> { }
+            }
+            if (x.get("window") != null) m.computeIfAbsent("Headline|Window moves", k -> new long[2])[i]++;
+        }
+        long old = 0, neu = 0;
+        for (var w : WhatIf.rows(r.get("workload"))) {
+            long n = ((Number) w.get("procedures")).longValue();
+            if ("new".equals(w.get("version"))) neu += n; else old += n;
+        }
+        m.get("Headline|Procedures added")[i] = neu - old;
+    }
+
+    static String label(Map<String, Object> r) {
+        return r.get("newVersion") + " run by " + r.get("ranBy") + " on " + String.valueOf(r.get("ranAt")).replace('T', ' ').replaceAll(":\\d\\d\\.\\d+Z$", " UTC")
+                + " (what-if " + r.get("id") + ")";
     }
 
     // ------------------------------------------------------------------ text

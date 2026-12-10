@@ -199,6 +199,14 @@ the current version's, dose changes only for unblinded users), saves it as a dra
 runs it, records the run on the draft and answers with the impact panel. A chat that is opened again draws its drafts
 from the saved file, so they show the latest edits and runs.
 
+**Comparing and watching.** An impact panel has **Compare with …** buttons for the study's three latest other runs;
+the compare panel (`whatif_compare`) sets each measure of the two runs side by side and says when their data as-of date,
+base version or core commit differ. Once an amendment is loaded as a real protocol version, Home shows **Transition
+Watch** (`transition_watch`, read from the live graph): active subjects not yet re-consented to the version in effect
+(the same `reconsent` query the what-if uses), visits held on or after its effective date under an older version, and
+each site's share re-consented. A site is lagging when it is more than 5 points below the study's share or has visits
+under an older version. A study with one version in effect shows nothing.
+
 Check the sandbox against the planted deltas the core verifier also checks (`core/amendments/planted`):
 
 ```bash
