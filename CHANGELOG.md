@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **Licences.** The application is under the Business Source License 1.1 (production use on your own trials allowed;
+  no hosted service or resale; converts to Apache 2.0 on 2030-12-08). Trial Conduct Core is under Apache 2.0. Added
+  THIRD-PARTY-NOTICES.md and CONTRIBUTING.md (DCO sign-off); the core submodule URL is now HTTPS.
 - **Compare what-ifs and Transition Watch.** An impact panel can be compared with the study's other recent runs, measure
   by measure (`whatif_compare`), with a warning when the runs aren't like for like. Home shows **Transition Watch** once a
   newer protocol version is in effect: subjects not yet re-consented, visits held under an older version after the
@@ -167,7 +170,7 @@
 
 ## 0.1.0 (2026-11-27)
 
-First version, built to the same level as Open RCM 0.3.0.
+First version.
 - Design module (`ct.ttl`) and conduct module (`ct-conduct.ttl`), reference lists, structural shapes, disjointness.
 - 22 business rules (6 design, 16 conduct) defined once in `rules/rules.yaml`, compiled to SHACL-SPARQL and Cypher.
 - Validation: HermiT consistency, quality budgets with ratchets, 29 rule fixtures, 17 competency questions,
