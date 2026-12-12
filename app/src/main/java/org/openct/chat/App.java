@@ -98,7 +98,8 @@ public final class App {
             if (p == null) return;
             Tenant t = Tenant.of(p);
             json(ex, 200, mapOf("user", p.user(), "signInRequired", Access.signInRequired(), "access", p.role(), "chat", CHAT,
-                    "admin", p.admin(), "tenant", t.id, "tenantName", t.name));
+                    "admin", p.admin(), "tenant", t.id, "tenantName", t.name,
+                    "whatif", UI && WhatIfDraft.offered(p)));   // may draft amendments in chat: the What-If topic
         });
         server.createContext("/api/chat", App::chat);
         server.createContext("/api/sources", App::sources);
@@ -444,6 +445,8 @@ public final class App {
             byte[] b = in.readAllBytes();
             String ext = p.substring(p.lastIndexOf('.') + 1);
             ex.getResponseHeaders().set("Content-Type", TYPES.getOrDefault(ext, "application/octet-stream"));
+            // revalidate every time: a browser must not keep a page or script from an older build (or a sign-in redirect)
+            ex.getResponseHeaders().set("Cache-Control", "no-cache");
             ex.sendResponseHeaders(200, b.length);
             try (OutputStream o = ex.getResponseBody()) { o.write(b); }
         }

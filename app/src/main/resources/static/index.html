@@ -196,7 +196,18 @@ header h1{white-space:nowrap}
 .studysel select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .scope{font-size:13px;color:var(--muted)} .scope b{color:var(--ink);font-weight:600}
 .scope-note{justify-self:center;font-size:12.5px;color:var(--muted);border:1px dashed var(--line);border-radius:999px;padding:3px 12px}
-.hint{max-width:880px;margin:6px auto 0;color:var(--muted);font-size:12px}
+.hint{max-width:880px;margin:6px auto 0;color:var(--muted);font-size:12px;display:flex;gap:12px;align-items:center;justify-content:space-between}
+.hint button.ghost{flex:none;color:var(--accent);font-size:12.5px} .hint button.ghost[hidden]{display:none}
+.topics{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.topic{border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;gap:8px;align-content:start;background:var(--bg)}
+.topic h3{margin:0;font-size:14.5px;font-weight:650;display:flex;align-items:center;gap:6px}
+.topic p{margin:0;color:var(--muted);font-size:13px}
+.topic .chips{flex-direction:column;align-items:stretch;gap:6px}
+.topic .chip{font-size:13px;padding:6px 10px;line-height:1.4}
+.topic .chip .edit{color:var(--muted)}
+.guide{max-width:880px;margin:0 auto 10px;max-height:min(52vh,520px);overflow-y:auto;display:grid;gap:10px}
+.guide .ghead{display:flex;gap:10px;align-items:baseline;position:sticky;top:0;background:var(--panel);padding:2px 0 6px}
+.guide .ghead span{color:var(--muted);font-size:12.5px;flex:1}
 
 /* tabs */
 nav.tabs{display:flex;gap:2px;margin-left:12px}
@@ -438,11 +449,12 @@ a.graphlink{font-size:13px;color:var(--accent);text-decoration:none} a.graphlink
 <section class="view" id="view-chat">
 <main id="main"><div class="thread" id="thread"></div></main>
 <footer>
+  <div class="guide" id="guide" role="region" aria-label="What you can ask" hidden></div>
   <form id="form">
     <textarea id="input" rows="1" placeholder="Ask about the study, a site, a subject or a value..." autocomplete="off"></textarea>
     <button class="send" id="send" type="submit">Send</button>
   </form>
-  <div class="hint">Answers come from read-only queries against the study graph; expand a step to see the records used. Data is synthetic.</div>
+  <div class="hint"><span>Answers come from read-only queries against the study graph; expand a step to see the records used. Data is synthetic.</span><button class="ghost" type="button" id="guidebtn" aria-expanded="false" aria-controls="guide" hidden>What can I ask?</button></div>
 </footer>
 </section>
 <section class="view" id="view-graph" hidden>
@@ -617,6 +629,7 @@ fetch("/api/me").then(r => r.ok ? r.json() : null).then(m => {
     document.getElementById("acct").title = `Signed in as ${m.user} (${m.access || role.toLowerCase()} access)`;
   }
   if (!document.getElementById("view-settings").hidden) renderSettings();
+  if (!history.length) empty();   // the topics depend on access (study drug, Amendment What-If)
 }).catch(() => {});
 // the account menu: Manage studies (admins), About, Sign out
 const acct = document.getElementById("acct"), amenu = document.getElementById("amenu");
@@ -626,16 +639,7 @@ amenu.addEventListener("click", () => menu(false));
 document.addEventListener("click", e => { if (!amenu.hidden && !amenu.contains(e.target) && !acct.contains(e.target)) menu(false); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !amenu.hidden) { menu(false); acct.focus(); } });
 document.getElementById("signout").onclick = async () => { await fetch("/api/logout", { method: "POST" }); location.href = "/login"; };
-const SUGGESTIONS = [
-  "Audit subject S08-1003 end to end: check every visit against the protocol schedule for their arm and protocol version, their consent, and the deviations on file. What's wrong, and which collected data is affected?",
-  "Give me an overview of the study and its schedule of activities.",
-  "Which site has the worst data quality, and why?",
-  "Which visits are overdue or due this week at site S03?",
-  "Walk me through subject S08-1012.",
-  "Why is S01-1011's week 12 systolic blood pressure flagged?",
-  "Which subjects need re-consent to protocol v2?",
-  "Run all rule checks and give me the top three things to fix."
-];
+
 const $ = s => document.querySelector(s);
 const thread = $("#thread"), input = $("#input"), sendBtn = $("#send");
 let history = [], busy = false, ready = false, panelDisposers = [];
@@ -644,7 +648,9 @@ const asOfDate = () => studyInfo(study)?.asOf || "";   // the selected study's e
 let chatId = null, chats = [];
 const save = () => {};
 try { localStorage.removeItem("openct-chat"); } catch {}
-const md = t => DOMPurify.sanitize(marked.parse(t || ""));
+// Markdown, sanitized. If a vendor script failed to load (seen once in Safari), show the answer as plain text instead of failing
+const md = t => window.DOMPurify && window.marked ? DOMPurify.sanitize(marked.parse(t || ""))
+  : (console.error("Trial Conduct: marked or DOMPurify did not load; showing plain text"), `<p style="white-space:pre-wrap">${esc(t || "")}</p>`);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 // ------------------------------------------------------------------ study selector (scopes chat, Graph and ODM files)
@@ -701,31 +707,96 @@ function studyChanged(byUser) {
   if (!document.getElementById("view-home").hidden) loadHome();
 }
 
-const DESIGN_SUGGESTIONS = [
-  "Give me an overview of this study: arms, epochs and protocol versions.",
-  "Show the schedule of activities with each visit's window.",
-  "Which forms and activities happen at each visit?",
-  "Which visit is day 0, and which visits are timed from it?"
+// What you can ask, by topic, so people find what the chat can do. Each topic maps onto the chat's tools
+// (Tools.java, the show_view panels in Views.java, propose_amendment in WhatIfDraft.java); keep them in step.
+// needs: "subjects" (a study with subject data), "unblinded" (the tool shows treatment), "whatif" (admins who may draft amendments).
+// fill: the example goes into the box to edit instead of being sent (an amendment needs your own dates and changes).
+const TOPICS = [
+  { id: "design", title: "Study design and schedule", about: "Arms, epochs, protocol versions, and each visit with its window and forms.", ask: [
+    "Give me an overview of the study and its schedule of activities.",
+    "Which forms and activities happen at each visit?",
+    "Which visit is day 0, and which visits are timed from it?"] },
+  { id: "subjects", title: "Subjects", needs: "subjects", about: "One subject's story: consent, visits in and out of window, forms, adverse events, deviations, queries.", ask: [
+    "Walk me through subject S08-1012.",
+    "Audit subject S08-1003 end to end: check every visit against the protocol schedule for their arm and protocol version, their consent, and the deviations on file. What's wrong, and which collected data is affected?"] },
+  { id: "visits", title: "Visits due and monitoring", needs: "subjects", about: "Overdue, due now and upcoming visits, and a prep checklist for a site visit.", ask: [
+    "Which visits are overdue or due this week at site S03?",
+    "Prepare my monitoring visit to site S01."] },
+  { id: "sites", title: "Sites and data quality", needs: "subjects", about: "Site scorecards: out-of-window visits, missing forms, open and aged queries.", ask: [
+    "Which site has the worst data quality, and why?",
+    "Compare the sites on missing forms and aged queries."] },
+  { id: "findings", title: "Findings and deviations", needs: "subjects", about: "Rule checks, what's new or resolved since the last run, and the deviation log.", ask: [
+    "Run all rule checks and give me the top three things to fix.",
+    "What's new in the findings since the last run?",
+    "Show the important protocol deviations that are still open."] },
+  { id: "values", title: "Collected values and queries", needs: "subjects", about: "One value's definition, range, audit trail and queries.", ask: [
+    "Why is S01-1011's week 12 systolic blood pressure flagged?",
+    "Which sites have values changed without a reason given?"] },
+  { id: "consent", title: "Consent and protocol versions", needs: "subjects", about: "Who still needs re-consent, and how sites are moving onto the newest version.", ask: [
+    "Which subjects need re-consent to protocol v2?",
+    "How is the move to protocol v2 going? Which sites are lagging?"] },
+  { id: "safety", title: "Safety", needs: "subjects", about: "Adverse events and the reporting clock for serious ones.", ask: [
+    "List the serious adverse events and their reporting clocks.",
+    "Which adverse events are treatment-emergent, and how severe are they?"] },
+  { id: "drug", title: "Study drug", needs: "unblinded", about: "Doses, kits and compliance, and accountability by site and lot. Shows treatment.", ask: [
+    "Show subject S01-1011's doses and kit compliance.",
+    "Which subjects received drug from lot LOT-DS50-1?"] },
+  { id: "whatif", title: "Amendment What-If", needs: "whatif", fill: true, about: "Draft a protocol change, then run it against live data to see its impact before it's approved.", ask: [
+    "What if we widen the Week 8 window to ±7 days and add the lab panel at Week 16, effective 2027-01-15? Draft it.",
+    "What if we drop the Week 2 visit for new subjects from 2027-02-01? Draft it."] }
 ];
-function suggestions() {
-  if (study && !hasSubjects()) return DESIGN_SUGGESTIONS;
-  return study ? SUGGESTIONS : ["Which studies are loaded, and what does each one contain?", ...SUGGESTIONS];
+const ALL_STUDIES_Q = "Which studies are loaded, and what does each one contain?";
+// the topics this user can use here: a design-only study has no subject data, blinded users have no study drug tools
+function topics() {
+  const subjects = hasSubjects(), unblinded = !!me.access && me.access !== "blinded";
+  return TOPICS.filter(t => !t.needs || (t.needs === "subjects" ? subjects
+    : t.needs === "unblinded" ? subjects && unblinded : subjects && !!me.whatif))
+    .map(t => t.id === "design" && !study ? { ...t, ask: [ALL_STUDIES_Q, ...t.ask] } : t);
+}
+// the topics as cards; a click sends the example (or puts it in the box to edit, for fill topics and when `edit`)
+function topicCards(edit) {
+  const list = topics();
+  const html = `<div class="topics">${list.map((t, i) => `<section class="topic" aria-labelledby="tp-${t.id}${edit ? "-g" : ""}">
+    <h3 id="tp-${t.id}${edit ? "-g" : ""}">${esc(t.title)}${t.needs === "whatif" ? ` <span class="tag">Admin</span>` : t.needs === "unblinded" ? ` <span class="tag">Unblinded</span>` : ""}</h3>
+    <p>${esc(t.about)}</p>
+    <div class="chips">${t.ask.map((q, j) => `<button class="chip" data-t="${i}" data-j="${j}" type="button"${edit || t.fill ? ` title="Puts this in the box to edit"` : ""}>${esc(q)}${edit || t.fill ? ` <span class="edit" aria-hidden="true">✎</span>` : ""}</button>`).join("")}</div>
+  </section>`).join("")}</div>`;
+  const wire = root => root.querySelectorAll(".topic .chip").forEach(b => b.onclick = () => {
+    const t = list[b.dataset.t], q = t.ask[b.dataset.j];
+    if (edit || t.fill) { guide(false); input.value = q; input.dispatchEvent(new Event("input")); input.focus(); }
+    else ask(q);
+  });
+  return { html, wire };
 }
 function empty() {
-  clearPanels();
-  const list = suggestions(), x = studyInfo(study);
+  clearPanels(); guide(false);
+  const x = studyInfo(study), cards = topicCards(false);
   const scope = !studies.length ? "" : study
     ? `<p class="scope">Asking about <b>${esc(study)}</b>${x && x.demo ? ` <span class="tag demo">Demo</span>` : ""}${x && x.title ? ` (${esc(x.title)})` : ""}, ${esc(describeStudy(x || {}))}.${x && x.demo ? " It's synthetic data, there to explore before you add your own studies." : ""} Name another study in a question to ask about it, or pick another study on the left.</p>`
     : `<p class="scope">Asking about <b>all studies</b>. Questions that need one study use the one with subject data unless you name another.</p>`;
   thread.innerHTML = `<div class="empty"><h2>Ask the study</h2>
-    <p>Questions about the schedule, sites, subjects, visits, consent, collected values, deviations and queries. Each answer shows the lookups behind it.</p>
+    <p>Here's what you can ask, by topic. Pick an example to try it, or write your own; each answer shows the lookups behind it.</p>
     ${scope}
-    <div class="chips">${list.map((s, i) => `<button class="chip" data-i="${i}" type="button">${esc(s)}</button>`).join("")}</div></div>`;
-  thread.querySelectorAll(".chip").forEach(b => b.onclick = () => ask(list[b.dataset.i]));
+    ${cards.html}</div>`;
+  cards.wire(thread);
+  document.getElementById("guidebtn").hidden = true;
 }
+// "What can I ask?" under the box: the same topics once a chat has started; a click puts the example in the box
+const guideEl = document.getElementById("guide"), guideBtn = document.getElementById("guidebtn");
+function guide(open) {
+  guideEl.hidden = !open; guideBtn.setAttribute("aria-expanded", String(open));
+  if (!open) return;
+  const cards = topicCards(true);
+  guideEl.innerHTML = `<div class="ghead"><b>What you can ask</b><span>Pick one to put it in the box, then edit it and send.</span><button class="ghost" type="button" id="gclose" aria-label="Close">×</button></div>${cards.html}`;
+  cards.wire(guideEl);
+  document.getElementById("gclose").onclick = () => { guide(false); guideBtn.focus(); };
+  guideEl.querySelector(".chip")?.focus();
+}
+guideBtn.onclick = () => guide(guideEl.hidden);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !guideEl.hidden) { guide(false); guideBtn.focus(); } });
 function addUser(text) {
   const d = document.createElement("div"); d.className = "msg user";
-  d.innerHTML = `<div class="bubble">${esc(text)}</div>`; thread.append(d); return d;
+  d.innerHTML = `<div class="bubble">${esc(text)}</div>`; thread.append(d); guideBtn.hidden = false; return d;
 }
 function addAssistant() {
   const d = document.createElement("div"); d.className = "msg assistant";
