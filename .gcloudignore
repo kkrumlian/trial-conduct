@@ -1,0 +1,16 @@
+# What `gcloud builds submit` uploads for the Cloud Run image (see app/cloudrun/README.md).
+# The core submodule must be uploaded (the Dockerfile copies it), so .gitignore is not reused wholesale.
+.git
+.gitignore
+**/.git
+app/target/
+app/data/
+app/log/
+app/vendor-src/
+app/.env
+**/.env
+**/__pycache__/
+**/.venv/
+**/.DS_Store
+neo4j-data/
+backups/

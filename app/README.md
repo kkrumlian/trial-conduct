@@ -47,6 +47,11 @@ Open `http://<server>:3000` and log in as `admin` with your `APP_PASSWORD`. For 
 (e.g. Caddy: `your.domain { reverse_proxy localhost:3000 }`) and don't expose port 3000 directly. The machine needs
 about 2 GB of RAM free.
 
+## Public demo on Google Cloud Run
+
+A scale-to-zero demo with a "Warming up" page during cold starts, a one-click demo user and daily chat caps:
+[cloudrun/README.md](cloudrun/README.md).
+
 ## Run without Docker (Java 21 + Maven)
 
 ```bash

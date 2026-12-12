@@ -276,8 +276,11 @@ final class WhatIf {
     }
 
     // ------------------------------------------------------------------ a tenant's run
-    /** Who may run a what-if: admins (see the PRD's open question on roles). Anyone who sees the study may view a saved one. */
-    static boolean mayRun(Access.Principal p) { return p.admin(); }
+    /**
+     * Who may run a what-if: admins (see the PRD's open question on roles), and the demo user unless DEMO_WHATIF=false
+     * (a run replays the study in a throwaway sandbox). Anyone who sees the study may view a saved one.
+     */
+    static boolean mayRun(Access.Principal p) { return p.admin() || (Demo.WHATIF && Demo.isDemoUser(p)); }
 
     /** Runs a delta against one of the tenant's studies, as of the date its findings are evaluated as of. */
     static Map<String, Object> run(Tenant t, Map<String, Object> delta, Access.Principal p) throws Exception {
