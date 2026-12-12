@@ -8,6 +8,15 @@
   <name>Trial Conduct Chat</name>
   <description>Conversational interface to the Trial Conduct graph: embedded (or remote) ArcadeDB + OpenAI function calling</description>
 
+  <licenses>
+    <license>
+      <name>Business Source License 1.1</name>
+      <url>https://mariadb.com/bsl11/</url>
+      <distribution>repo</distribution>
+      <comments>SPDX: BUSL-1.1. See LICENSE at the repository root; Change License Apache-2.0.</comments>
+    </license>
+  </licenses>
+
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>

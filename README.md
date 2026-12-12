@@ -211,13 +211,18 @@ bundle format `open-ct-bundle/1`, `OPEN_CT_FORMATS` and the `open_ct.formats` en
 
 ## Licence
 
-No licence has been chosen for this project yet, so it is not yet open source in the legal sense. Parts have their own:
+Trial Conduct is open core:
 
-- The web app embeds **ArcadeDB (Apache 2.0)**; every library the app ships is under a permissive licence, so it can
-  be distributed closed source. See [app/README.md](app/README.md#licence-note).
-- The Python tools use the `neo4j` package only as a Bolt client library (Apache 2.0); no Neo4j server is needed.
-- `core/fixtures/vulcan/` and `core/fixtures/fhir-ae/` hold examples from HL7 implementation guides (CC0); `fixtures/usdm/` holds CDISC's USDM 4
-  example (CC-BY 4.0) and API schema (MIT): see [core/fixtures/usdm/README.md](core/fixtures/usdm/README.md).
-- The app ships marked, DOMPurify and Cytoscape.js, which are MIT-licensed.
+- **The application** (this repository, outside `core/`) is under the [Business Source License 1.1](LICENSE). You may
+  read, run and modify it, and use it in production for your own organisation's trials. You may not offer it to others
+  as a hosted or managed service, or resell it. Each version converts to Apache 2.0 on its Change Date (2030-12-08 for
+  this version). For a commercial licence, contact the licensor.
+- **Trial Conduct Core** (`core/`: ontology, rules, importers, synthetic study) is under the
+  [Apache License 2.0](core/LICENSE), with attributions in [core/NOTICE](core/NOTICE).
+- **Third-party components** keep their own licences, all permissive: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+  The web app embeds ArcadeDB (Apache 2.0) and ships marked (MIT), DOMPurify (Apache 2.0 or MPL 2.0, used under
+  Apache 2.0) and Cytoscape.js (MIT). The Python tools use the `neo4j` package only as a Bolt client library (Apache 2.0).
+- `core/fixtures/vulcan/` and `core/fixtures/fhir-ae/` hold examples from HL7 implementation guides (CC0); `core/fixtures/usdm/`
+  holds CDISC's USDM 4 example (CC-BY 4.0) and API schema (MIT): see [core/fixtures/usdm/README.md](core/fixtures/usdm/README.md).
 
-This project is separate from `../rcm-ontology` (Open RCM) and does not depend on it; it uses the same approach and tooling.
+Contributions need a DCO sign-off: see [CONTRIBUTING.md](CONTRIBUTING.md).

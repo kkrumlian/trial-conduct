@@ -333,11 +333,13 @@ Studio at http://localhost:2480; the app's embedded database has no network port
 
 ## Licence note
 
-The embedded database is ArcadeDB (Apache 2.0). Everything the jar ships in `lib/` is under a permissive licence:
+The app is under the Business Source License 1.1 (see the [LICENSE](../LICENSE) at the repository root). The embedded
+database is ArcadeDB (Apache 2.0). Everything the jar ships in `lib/` is under a permissive licence:
 Apache 2.0 (ArcadeDB, Lucene, Jackson, the Neo4j Java driver used as the Bolt client for remote mode, Netty, Reactor
 and most others), the Universal Permissive License (the GraalVM libraries
 ArcadeDB uses for scripting), BSD (ANTLR), MIT (SLF4J), EPL 2.0 or EDL 1.0 (JTS) and the Unicode licence (ICU4J).
-None is copyleft, so the app can be distributed as a closed-source product; keep the libraries' notices with it.
+None is copyleft; keep the libraries' notices with any copy you distribute. The full list is in
+[THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
 The page's A2UI renderer bundle is Apache 2.0 (A2UI, signal-polyfill), BSD-3-Clause (Lit) and MIT (Zod); its notices
 are kept at the end of `a2ui.min.js`.
 
