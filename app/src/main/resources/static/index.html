@@ -75,7 +75,8 @@ details.tool pre{margin:0;border-top:1px solid var(--line);padding:8px 10px;max-
 .tc-crumbs button{font:inherit;border:0;background:none;color:var(--accent);padding:2px 4px;border-radius:6px;cursor:pointer}
 .tc-crumbs button:hover{background:var(--user)} .tc-crumbs [aria-current]{color:var(--ink);font-weight:600;padding:2px 4px}
 .tc-crumbs .sep{color:var(--muted)}
-.pslot .slot-msg{font-size:13px}
+.pslot .slot-msg{font-size:13px;position:sticky;top:0;z-index:2;background:var(--bg,var(--panel));padding:4px 0}
+.pslot-busy .a2ui-panel,.drawer-busy .a2ui-panel{opacity:.6;transition:opacity .2s} .pslot-busy,.drawer-busy{cursor:progress}
 .drawer{position:fixed;top:0;right:0;bottom:0;width:min(680px,100vw);background:var(--panel);border-left:1px solid var(--line);
   box-shadow:-8px 0 24px rgba(0,0,0,.10);z-index:40;display:flex;flex-direction:column}
 .drawer[hidden]{display:none}
@@ -146,6 +147,11 @@ button.tc-metric.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--
 .tc-de-bar button{font:inherit;font-size:13.5px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
 .tc-de-bar button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .tc-de-bar button:disabled{opacity:.5;cursor:not-allowed}
+.tc-de-run{margin:0;font-size:13.5px;display:grid;gap:6px} .tc-de-run progress{width:min(360px,100%);height:6px;accent-color:var(--accent)}
+.tc-de-fail{margin:0;color:var(--err);font-size:13.5px}
+.tc-spin{display:inline-block;width:.9em;height:.9em;margin-right:6px;vertical-align:-1px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:tcspin .8s linear infinite}
+@keyframes tcspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.tc-spin{animation:none;border-right-color:currentColor;opacity:.6}}
 .tc-de-issues{margin:0;padding-left:20px;color:var(--warn);font-size:13px}
 .tc-link{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline}
 .tc-check-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:13px}
@@ -836,6 +842,8 @@ function drawPanel(d, panel, idx, replay) {
 const DRAWER_ACTIONS = new Set(["open_subject", "open_whatif_subject"]);
 const sameAction = (a, b) => !!a && !!b && a.name === b.name && JSON.stringify(a.context || {}) === JSON.stringify(b.context || {});
 const fetchPanel = async a => (await api("POST", "/api/ui/action", { name: a.name, context: a.context })).panel;
+// tells a panel that sent an action (the what-if editor) that its answer is in, or why it failed
+const actionDone = (a, e) => window.dispatchEvent(new CustomEvent("tc-action-done", { detail: { name: a.name, ok: !e, error: e?.message } }));
 function openGraph(a) { if (a.context.subject) { closeDrawer(); location.hash = "#graph/" + encodeURIComponent(a.context.subject); } }
 function drawCrumbs(nav, stack, go) {
   nav.innerHTML = "";
@@ -870,12 +878,12 @@ function makeSlot(host, first, toolsFor, disposers) {
     if (DRAWER_ACTIONS.has(a.name)) return openDrawer(a);
     const at = stack.findIndex(e => sameAction(e.action, a));
     if (at >= 0) { stack = stack.slice(0, at + 1); draw(true); flash(area); return; }
-    if (busy) return; busy = true;
+    if (busy) return actionDone(a, new Error("Something else in this panel is still loading; try again in a moment.")); busy = true; area.classList.add("pslot-busy"); area.setAttribute("aria-busy", "true");
     const wait = document.createElement("div"); wait.className = "tc-loading thinking slot-msg"; area.prepend(wait);
     wait.textContent = a.name === "run_whatif" ? "Running the what-if in a sandbox (about 20 seconds)" : "Loading";
-    try { stack.push({ panel: await fetchPanel(a), action: a }); draw(true); }
-    catch (e) { wait.className = "error slot-msg"; wait.textContent = e.message; setTimeout(() => wait.remove(), 6000); }
-    finally { busy = false; }
+    try { stack.push({ panel: await fetchPanel(a), action: a }); draw(true); actionDone(a, null); }
+    catch (e) { wait.className = "error slot-msg"; wait.textContent = e.message; setTimeout(() => wait.remove(), 6000); actionDone(a, e); }
+    finally { busy = false; area.classList.remove("pslot-busy"); area.removeAttribute("aria-busy"); }
   }
   draw(false);
   disposers.push(() => { dispose?.(); slot.remove(); });
@@ -896,14 +904,14 @@ async function drawerAction(a, fresh) {
   if (a.name === "open_graph") return openGraph(a);
   const at = drawer.stack.findIndex(e => sameAction(e.action, a));
   if (at >= 0 && !fresh) { drawer.stack = drawer.stack.slice(0, at + 1); drawDrawer(); flash(drawer.body); return; }
-  if (drawer.busy) return; drawer.busy = true;
-  const wait = document.createElement("div"); wait.className = "tc-loading thinking"; wait.textContent = "Loading"; drawer.body.prepend(wait);
+  if (drawer.busy) return actionDone(a, new Error("The drawer is still loading; try again in a moment.")); drawer.busy = true; drawer.body.classList.add("drawer-busy");
+  const wait = document.createElement("div"); wait.className = "tc-loading thinking"; wait.textContent = "Loading"; drawer.body.prepend(wait); drawer.body.scrollTop = 0;
   try {
     const panel = await fetchPanel(a);
     drawer.stack = fresh ? [{ panel, action: a }] : [...drawer.stack, { panel, action: a }];
-    drawDrawer();
-  } catch (e) { wait.className = "error"; wait.textContent = e.message; }
-  finally { drawer.busy = false; }
+    drawDrawer(); actionDone(a, null);
+  } catch (e) { wait.className = "error"; wait.textContent = e.message; actionDone(a, e); }
+  finally { drawer.busy = false; drawer.body.classList.remove("drawer-busy"); }
 }
 async function openDrawer(a) {
   if (!drawer.el.hidden && drawer.stack.length && sameAction(drawer.stack[0].action, a)) {   // already open: show it again
