@@ -445,6 +445,8 @@ public final class App {
             byte[] b = in.readAllBytes();
             String ext = p.substring(p.lastIndexOf('.') + 1);
             ex.getResponseHeaders().set("Content-Type", TYPES.getOrDefault(ext, "application/octet-stream"));
+            // revalidate every time: a browser must not keep a page or script from an older build (or a sign-in redirect)
+            ex.getResponseHeaders().set("Cache-Control", "no-cache");
             ex.sendResponseHeaders(200, b.length);
             try (OutputStream o = ex.getResponseBody()) { o.write(b); }
         }

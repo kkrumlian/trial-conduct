@@ -648,7 +648,9 @@ const asOfDate = () => studyInfo(study)?.asOf || "";   // the selected study's e
 let chatId = null, chats = [];
 const save = () => {};
 try { localStorage.removeItem("openct-chat"); } catch {}
-const md = t => DOMPurify.sanitize(marked.parse(t || ""));
+// Markdown, sanitized. If a vendor script failed to load (seen once in Safari), show the answer as plain text instead of failing
+const md = t => window.DOMPurify && window.marked ? DOMPurify.sanitize(marked.parse(t || ""))
+  : (console.error("Trial Conduct: marked or DOMPurify did not load; showing plain text"), `<p style="white-space:pre-wrap">${esc(t || "")}</p>`);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 // ------------------------------------------------------------------ study selector (scopes chat, Graph and ODM files)
