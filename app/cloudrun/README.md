@@ -43,7 +43,7 @@ app/cloudrun/deploy.sh setup            # once: APIs, image repository, secrets 
 app/cloudrun/deploy.sh deploy           # build with Cloud Build and deploy; prints the service URL
 ```
 
-Service settings: 1 CPU, 2 GiB, startup CPU boost, min 0 and max 1 instances, public (`--allow-unauthenticated`;
+Service settings: 2 CPUs, 4 GiB, second-generation runtime, startup CPU boost, min 0 and max 1 instances, public (`--allow-unauthenticated`;
 the app has its own sign-in). The admin user is `admin` with the password stored in Secret Manager.
 
 ### Budget alert
