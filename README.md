@@ -1,6 +1,6 @@
 # Trial Conduct
 
-**An open quality and conduct layer for clinical trials, built on CDISC and HL7 standards.**
+**An evidence-linked quality and conduct layer for clinical trials, built on CDISC and HL7 standards.**
 
 Study design standards (CDISC USDM, OpenStudyBuilder, HL7 FHIR) describe what a trial *should* do. Trial Conduct
 models what actually *happened* (visits, consents, collected values, deviations, adverse events, doses and kits)
@@ -10,14 +10,19 @@ trial-operations questions such as "Which visits are overdue at site S03?" and s
 Everything in this folder is a working draft, version 0.1.0 plus unreleased changes (see [CHANGELOG.md](CHANGELOG.md)).
 All study data is fictional or synthetic.
 
+**Try it:** [Open the live demo](https://demo.trialconduct.com/). Its study data is synthetic.
+
 ## Repositories
 
 The project is split across two git repositories:
 
-- **[trial-conduct-core](https://github.com/kkrumlian/trial-conduct-core)**: the model. Ontology, rules, Cypher
-  queries, importers, synthetic data and the validation suite.
-- **trial-conduct** (this one): the Java web app (`app/`), which includes the MCP server, and the deploy files. It mounts the core as a git submodule at `core/`, pinned to one
-  core commit, so every app release records exactly which core version it used.
+- **[trial-conduct-core](https://github.com/kkrumlian/trial-conduct-core)** (**Apache 2.0**): the model—ontology,
+  rules, Cypher queries, importers, synthetic data and the validation suite.
+- **[trial-conduct](https://github.com/kkrumlian/trial-conduct)** (this repo; **BSL 1.1**): the Java web app (`app/`),
+  remote MCP server and deploy files. It includes `core/` as a submodule, pinned to a specific core commit.
+  See the [application license](LICENSE) and [core license](https://github.com/kkrumlian/trial-conduct-core/blob/main/LICENSE).
+
+If the core model is useful, [star the core repository](https://github.com/kkrumlian/trial-conduct-core) to follow updates.
 
 ```bash
 git clone --recurse-submodules git@github.com:kkrumlian/trial-conduct.git   # app and pinned core in one step
@@ -70,7 +75,7 @@ Requires Python 3.10 or later. The web app needs Docker, or Java 21 and Maven.
 ### 1. Validate the model and the example study
 
 ```bash
-pip3 install rdflib pyshacl pyyaml owlready2 neo4j mcp    # neo4j = the Bolt client library ArcadeDB speaks; no Neo4j server
+pip3 install rdflib pyshacl pyyaml owlready2 neo4j    # neo4j = the Bolt client library ArcadeDB speaks; no Neo4j server
 cd core
 python3 validate.py --as-of 2026-11-27       # example study against the shapes and rules
 python3 validation/run_all.py                # reasoner, budgets, rule tests, competency questions
@@ -102,8 +107,7 @@ Then, inside Claude Code, run `/mcp`, pick **trial-conduct-mcp** and choose **Au
 app's sign-in page: sign in with an app user (`APP_USER` / `APP_PASSWORD`), tick "Include unblinded tools" only if you
 need dosing, drug accountability and Cypher queries, and press **Sign in and allow**. `/mcp` then shows the 15 tools.
 Add `-s user` to the `claude mcp add` command to use it from every folder, and `?study=SYN-NEURO-301` to the URL to
-pin a default study. If you still have the old stdio entry for the Python server under another name (for example
-`open-ct`), remove it with `claude mcp remove <name>`.
+pin a default study. If you have a legacy `open-ct` stdio entry, remove it with `claude mcp remove open-ct`.
 
 **claude.ai, Claude desktop, ChatGPT or another machine** connect from the internet, so the app needs a public HTTPS
 address (a reverse proxy, or a tunnel such as `cloudflared tunnel --url http://localhost:3000`). Set `PUBLIC_URL` to
@@ -113,8 +117,8 @@ Sign-in options, blinded access and step-by-step instructions for Claude and Cha
 
 ### 4. Load data into your own ArcadeDB server (optional)
 
-For the Python MCP server, browsing the graph, or your own data. ArcadeDB (Apache 2.0) runs openCypher natively and
-speaks Bolt once its Bolt plugin is on; the Python tools connect over Bolt (settings in [core/graphdb.py](core/graphdb.py)).
+For browsing the graph or loading your own data, ArcadeDB (Apache 2.0) runs openCypher natively and speaks Bolt when its
+Bolt plugin is enabled. The Python loaders use the connection settings in [core/graphdb.py](core/graphdb.py).
 Use a database you can wipe: loading clears it.
 
 ```bash
@@ -165,7 +169,7 @@ Paths under `core/` come from the trial-conduct-core submodule.
 | `core/reference/`, `core/ct-shapes.ttl` | reference code lists and structural SHACL shapes |
 | `core/rules/` | `rules.yaml` (the 69 rules), `build_rules.py` (compiles them), `rules-shacl.ttl`, `run_parity.py` |
 | `core/cypher/` | generated property graph model, schema, rule checks (`checks.cypher`), example loader: [core/cypher/README.md](core/cypher/README.md) |
-| `core/graphdb.py` | how the Python tools connect to the ArcadeDB server |
+| `core/graphdb.py` | Bolt connection settings for the Python data loaders |
 | `core/loaders/` | importers, the USDM exporter, `load_dataset.py`, `graph_writer.py`, `export_bundle.py` (data bundle for the app) |
 | `core/loaders/formats/` | format registry and plugin adapters |
 | `core/synth/` | synthetic study generator, loader and planted-truth verifier: [core/synth/README.md](core/synth/README.md) |
@@ -185,7 +189,7 @@ What has been checked:
 - Synthetic study: all 70 checks (69 rules plus a business-key check) find exactly what was planted.
 - USDM 4: CDISC's LZZT pilot loads (13 visits, 186 scheduled activities) and passes every design rule; exports
   validate against CDISC's USDM 4.0.0 schema and round trips lose nothing.
-- The Java app's 15 tools were checked to return the same output as the earlier Python MCP server on the same data.
+- The Java app exposes 15 read-only tools through the chat page and `/mcp`; blinded users see a restricted set.
 - Claude Code connects to the app's `/mcp` on localhost through the OAuth sign-in.
 
 Known limits:
@@ -211,7 +215,7 @@ bundle format `open-ct-bundle/1`, `OPEN_CT_FORMATS` and the `open_ct.formats` en
 
 ## Licence
 
-Trial Conduct is open core:
+Trial Conduct uses separate licenses for the application and core:
 
 - **The application** (this repository, outside `core/`) is under the [Business Source License 1.1](LICENSE). You may
   read, run and modify it, and use it in production for your own organisation's trials. You may not offer it to others
@@ -221,7 +225,7 @@ Trial Conduct is open core:
   [Apache License 2.0](core/LICENSE), with attributions in [core/NOTICE](core/NOTICE).
 - **Third-party components** keep their own licences, all permissive: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
   The web app embeds ArcadeDB (Apache 2.0) and ships marked (MIT), DOMPurify (Apache 2.0 or MPL 2.0, used under
-  Apache 2.0) and Cytoscape.js (MIT). The Python tools use the `neo4j` package only as a Bolt client library (Apache 2.0).
+  Apache 2.0) and Cytoscape.js (MIT). The Python data loaders use the `neo4j` package only as a Bolt client library (Apache 2.0).
 - `core/fixtures/vulcan/` and `core/fixtures/fhir-ae/` hold examples from HL7 implementation guides (CC0); `core/fixtures/usdm/`
   holds CDISC's USDM 4 example (CC-BY 4.0) and API schema (MIT): see [core/fixtures/usdm/README.md](core/fixtures/usdm/README.md).
 
