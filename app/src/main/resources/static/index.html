@@ -9,12 +9,13 @@
 :root{
   --bg:#f4f6f7; --panel:#ffffff; --ink:#15232b; --muted:#5d6d75; --line:#d6dde1; --accent:#0e6f74; --accent-ink:#ffffff;
   --accent-soft:#dcefef; --user:#e8eef1; --code:#eef2f3; --ok:#1f7a3f; --warn:#9a5b00; --err:#b3261e; --err-soft:#fbe3e1;
+  --composer:#dcefef; --composer-line:#9cc9ca; --composer-muted:#3f5a60; --ai-2:#6a5acd;
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark){:root{
   --bg:#0f171b; --panel:#16222a; --ink:#e3ebee; --muted:#93a4ac; --line:#2a3a43; --accent:#4fc1c4; --accent-ink:#0f171b;
-  --accent-soft:#123536; --user:#1d2c34; --code:#101b21; --ok:#5fd08a; --warn:#f0a540; --err:#ff8a80; --err-soft:#3d1c1a; color-scheme:dark}}
+  --accent-soft:#123536; --user:#1d2c34; --code:#101b21; --ok:#5fd08a; --warn:#f0a540; --err:#ff8a80; --err-soft:#3d1c1a; --composer:#123536; --composer-line:#2d6264; --composer-muted:#a9bec4; --ai-2:#a99bff; color-scheme:dark}}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans);display:flex;flex-direction:row}
@@ -185,10 +186,29 @@ button.tc-metric.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--
   #tc-print-root .tc-long{max-width:none}
 }
 .error{background:var(--err-soft);color:var(--err);border-radius:8px;padding:8px 12px;font-size:14px}
-footer{border-top:1px solid var(--line);background:var(--panel);padding:12px max(16px,env(safe-area-inset-left)) calc(12px + env(safe-area-inset-bottom))}
+footer{border-top:2px solid var(--accent);border-image:linear-gradient(90deg,var(--accent),var(--ai-2)) 1;background:linear-gradient(180deg,var(--composer),color-mix(in srgb,var(--composer) 82%,var(--ai-2) 18%));box-shadow:0 -6px 16px -8px rgba(0,0,0,.18);padding:12px max(16px,env(safe-area-inset-left)) calc(12px + env(safe-area-inset-bottom));position:relative;z-index:1}
 form{max-width:880px;margin:0 auto;display:flex;gap:8px;align-items:flex-end}
 textarea{flex:1;min-width:0;resize:none;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit;color:var(--ink);background:var(--bg);max-height:200px}
+#form{align-items:center;gap:6px;padding:6px 6px 6px 14px;border-radius:26px;border:1.5px solid transparent;
+  background:linear-gradient(var(--panel),var(--panel)) padding-box,linear-gradient(110deg,var(--accent),var(--ai-2),var(--accent)) border-box;
+  background-size:100% 100%,200% 100%;box-shadow:0 8px 24px -10px color-mix(in srgb,var(--ai-2) 55%,transparent),0 1px 3px rgba(0,0,0,.08);transition:box-shadow .2s}
+#form:focus-within{box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 20%,transparent),0 10px 28px -10px color-mix(in srgb,var(--ai-2) 65%,transparent)}
+#form.thinking{animation:aishift 2.2s linear infinite}
+@keyframes aishift{from{background-position:0 0,0% 0}to{background-position:0 0,200% 0}}
+.ai-mark{flex:none;display:grid;place-items:center;width:22px;height:22px;color:var(--ai-2)}
+.ai-mark svg{width:20px;height:20px}
+#form.thinking .ai-mark svg{animation:aipulse 1.2s ease-in-out infinite}
+@keyframes aipulse{50%{transform:scale(.8) rotate(20deg);opacity:.6}}
+footer textarea{border:0;border-radius:0;background:transparent;padding:9px 4px;font-size:15.5px}
+footer textarea:focus-visible{outline:none}
+footer textarea::placeholder{color:var(--muted)}
+@media (prefers-reduced-motion:reduce){#form.thinking,#form.thinking .ai-mark svg{animation:none}}
+footer .hint{color:var(--composer-muted)}
 button.send{all:unset;cursor:pointer;background:var(--accent);color:var(--accent-ink);border-radius:10px;padding:10px 16px;font-weight:600}
+#form button.send{flex:none;width:40px;height:40px;padding:0;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,var(--accent),var(--ai-2));box-shadow:0 4px 12px -4px color-mix(in srgb,var(--ai-2) 70%,transparent);transition:transform .15s}
+#form button.send:hover:not([disabled]){transform:translateY(-1px) scale(1.04)}
+#form button.send:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#form button.send svg{width:20px;height:20px}
 button.send[disabled]{opacity:.45;cursor:default}
 header h1{white-space:nowrap}
 .studysel{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
@@ -451,8 +471,9 @@ a.graphlink{font-size:13px;color:var(--accent);text-decoration:none} a.graphlink
 <footer>
   <div class="guide" id="guide" role="region" aria-label="What you can ask" hidden></div>
   <form id="form">
-    <textarea id="input" rows="1" placeholder="Ask about the study, a site, a subject or a value..." autocomplete="off"></textarea>
-    <button class="send" id="send" type="submit">Send</button>
+    <span class="ai-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M11 2.5l1.9 5.1a2 2 0 0 0 1.2 1.2L19.2 10.7l-5.1 1.9a2 2 0 0 0-1.2 1.2L11 18.9l-1.9-5.1a2 2 0 0 0-1.2-1.2L2.8 10.7l5.1-1.9a2 2 0 0 0 1.2-1.2z"/><path d="M18.5 14.5l.8 2.1 2.2.9-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.9z" opacity=".75"/></svg></span>
+    <textarea id="input" rows="1" placeholder="Ask me anything about this study…" aria-label="Ask the study assistant" autocomplete="off"></textarea>
+    <button class="send" id="send" type="submit" aria-label="Send" title="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
   </form>
   <div class="hint"><span>Answers come from read-only queries against the study graph; expand a step to see the records used. Data is synthetic.</span><button class="ghost" type="button" id="guidebtn" aria-expanded="false" aria-controls="guide" hidden>What can I ask?</button></div>
 </footer>
@@ -966,7 +987,7 @@ async function ask(text) {
   history.push({ role: "user", content: text }); save();
   addUser(text); input.value = ""; resize();
   const d = addAssistant(), tools = d.querySelector(".tools"), bubble = d.querySelector(".bubble");
-  busy = true; sendBtn.disabled = true; scroll();
+  busy = true; sendBtn.disabled = true; $("#form").classList.add("thinking"); scroll();
   let answered = false; const subjects = new Set(), panels = [], idx = history.length;
   try {
     const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: history.map(m => ({ role: m.role, content: m.content })), study: study || "all", chatId }) });
@@ -1000,7 +1021,7 @@ async function ask(text) {
     bubble.innerHTML = `<div class="error">${esc(e.message)}</div>`;
   } finally {
     if (!answered) { history.pop(); save(); }
-    busy = false; sendBtn.disabled = false; input.focus(); scroll();
+    busy = false; sendBtn.disabled = false; $("#form").classList.remove("thinking"); input.focus(); scroll();
   }
 }
 function alertBox(msg) { const d = document.createElement("div"); d.className = "error"; d.textContent = msg; thread.append(d); scroll(); }
