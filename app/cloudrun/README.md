@@ -33,6 +33,24 @@ ideally use a key made only for the demo.
 
 `GET /api/ready` answers 200 when the data is loaded and 503 before; it allows any origin, so another site can poll it.
 
+## Sign-in alerts (optional)
+
+The app can send a push notification through [ntfy](https://ntfy.sh) each time someone signs in as the demo user,
+with their IP address, time and browser (at most once per address every 10 minutes, `NTFY_REPEAT_MINUTES`). It is off
+unless `NTFY_TOPIC` is set. Anyone who knows a topic on ntfy.sh can read it, so use a long random name and keep it in
+Secret Manager:
+
+```bash
+topic="tc-demo-$(openssl rand -hex 16)"; echo "$topic"     # subscribe to this topic in the ntfy phone app
+printf '%s' "$topic" | gcloud --project "$PROJECT" secrets create ntfy-topic --replication-policy=automatic --data-file=-
+gcloud --project "$PROJECT" secrets add-iam-policy-binding ntfy-topic \
+  --member "serviceAccount:$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')-compute@developer.gserviceaccount.com" \
+  --role roles/secretmanager.secretAccessor
+app/cloudrun/deploy.sh deploy                               # picks up the secret when it exists
+```
+
+The sign-in page tells demo visitors that visits are logged with their IP address.
+
 ## Deploy
 
 Prerequisites: a Google Cloud project with billing, and `gcloud` signed in (`gcloud auth login`).

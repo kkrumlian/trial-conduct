@@ -47,10 +47,13 @@ case "${1:-}" in
       --substitutions "_IMAGE=$IMAGE,_CORE=$(git -C "$ROOT/core" rev-parse --short=12 HEAD)"
     # min 0 / max 1: free when idle, and never more than one instance's bill. The default TCP startup probe passes as
     # soon as the port opens (under a second), so the first visitor gets the "Warming up" page instead of a blank wait.
+    secrets="OPENAI_API_KEY=openai-api-key:latest,APP_PASSWORD=app-password:latest"
+    # optional push alert on each demo sign-in: the ntfy topic lives in Secret Manager (see README, "Sign-in alerts")
+    if gc secrets describe ntfy-topic >/dev/null 2>&1; then secrets="$secrets,NTFY_TOPIC=ntfy-topic:latest"; fi
     gc run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" \
       --min-instances 0 --max-instances 1 --cpu 2 --memory 4Gi --cpu-boost --execution-environment gen2 --concurrency 40 --timeout 300 \
       --allow-unauthenticated \
-      --set-secrets "OPENAI_API_KEY=openai-api-key:latest,APP_PASSWORD=app-password:latest" \
+      --set-secrets "$secrets" \
       --set-env-vars "DEMO_USER=demo,DEMO_OPEN=true,CHAT_DAILY_LIMIT=$CHAT_DAILY_LIMIT,CHAT_DAILY_LIMIT_PER_IP=$CHAT_DAILY_LIMIT_PER_IP,MCP_ENABLED=false"
     gc run services describe "$SERVICE" --region "$REGION" --format 'value(status.url)'
     ;;
