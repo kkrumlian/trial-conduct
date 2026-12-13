@@ -23,7 +23,7 @@ import java.util.concurrent.CompletableFuture;
  *   <li>NTFY_TOKEN: optional access token, for a protected topic or a self-hosted server.</li>
  *   <li>NTFY_REPEAT_MINUTES: at most one notification per address in this many minutes (default 10; 0 = every sign-in).</li>
  * </ul>
- * Sending is fire-and-forget with a short timeout: a slow or failing ntfy never delays or breaks a sign-in.
+ * Sending has short timeouts and never fails a sign-in; the sign-in waits for it at most 2 seconds (see awaitBriefly).
  */
 final class Notify {
     private Notify() { }
@@ -75,6 +75,16 @@ final class Notify {
                     return r.statusCode();
                 })
                 .exceptionally(e -> { App.log("ntfy: " + e); return -1; });
+    }
+
+    /**
+     * Waits up to 2 seconds for a send. Hosts that allocate CPU only while a request is open (Cloud Run) starve work left
+     * running after the response, so the caller holds its response this long at most; a slow ntfy is then left behind.
+     */
+    static void awaitBriefly(CompletableFuture<Integer> f) {
+        try { f.get(2, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        catch (Exception e) { App.log("ntfy: not sent within 2 s, continuing"); }
     }
 
     private static String clip(String s, int n) { return s.length() <= n ? s : s.substring(0, n) + "…"; }

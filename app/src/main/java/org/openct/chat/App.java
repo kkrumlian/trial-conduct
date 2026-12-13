@@ -301,7 +301,8 @@ public final class App {
                     + (secureRequest(ex) ? "; Secure" : ""));
             Access.Principal who = Access.Principal.of(u, u.unblinded(), "session");
             log("sign-in: " + user + " (" + who.role() + ", tenant " + u.tenant() + ") from " + ip);
-            if (Demo.isDemoUser(who)) Notify.demoSignIn(ip, ex.getRequestHeaders().getFirst("X-Forwarded-For"), ex.getRequestHeaders().getFirst("User-Agent"));   // NTFY_TOPIC: push alert
+            if (Demo.isDemoUser(who))   // NTFY_TOPIC: push alert. Wait briefly before answering: Cloud Run gives no CPU once the response is sent
+                Notify.awaitBriefly(Notify.demoSignIn(ip, ex.getRequestHeaders().getFirst("X-Forwarded-For"), ex.getRequestHeaders().getFirst("User-Agent")));
             json(ex, 200, Map.of("ok", true, "user", user, "access", who.role()));
         } else {
             f[0]++;
