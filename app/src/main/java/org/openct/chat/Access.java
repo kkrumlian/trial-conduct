@@ -93,6 +93,11 @@ final class Access {
                 throw new IllegalStateException("Can't read APP_USERS_FILE " + file + ": " + e.getMessage(), e);
             }
         }
+        Access.User demo = Demo.user();   // DEMO_USER: the shared user of a public demo (unblinded, not an admin)
+        if (demo != null) {
+            if (users.containsKey(demo.name())) throw new IllegalArgumentException("DEMO_USER '" + demo.name() + "' is already defined");
+            users.put(demo.name(), demo);
+        }
         return Collections.unmodifiableMap(users);
     }
 

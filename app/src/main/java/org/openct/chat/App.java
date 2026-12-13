@@ -89,8 +89,10 @@ public final class App {
         log("tenants: " + String.join(", ", Tenant.ALL.keySet()) + "; users: " + Access.USERS.size());
 
         HttpServer server = HttpServer.create(new InetSocketAddress(PORT), 0);
-        server.setExecutor(Executors.newFixedThreadPool(16));
+        server.setExecutor(Executors.newFixedThreadPool(32));   // /api/ready?wait holds a thread per waiting visitor
         server.createContext("/api/health", App::health);
+        server.createContext("/api/ready", Demo::ready);
+        server.createContext("/api/login-options", ex -> json(ex, 200, mapOf("demoOpen", Demo.OPEN)));
         server.createContext("/api/login", App::login);
         server.createContext("/api/logout", App::logout);
         server.createContext("/api/me", ex -> {
@@ -99,7 +101,7 @@ public final class App {
             Tenant t = Tenant.of(p);
             json(ex, 200, mapOf("user", p.user(), "signInRequired", Access.signInRequired(), "access", p.role(), "chat", CHAT,
                     "admin", p.admin(), "tenant", t.id, "tenantName", t.name,
-                    "whatif", UI && WhatIfDraft.offered(p)));   // may draft amendments in chat: the What-If topic
+                    "whatif", UI && WhatIfDraft.offered(p), "demo", Demo.isDemoUser(p)));   // may draft amendments in chat: the What-If topic
         });
         server.createContext("/api/chat", App::chat);
         server.createContext("/api/sources", App::sources);
@@ -189,6 +191,7 @@ public final class App {
         Access.Principal p = Access.signInRequired() ? peek(ex) : principal(ex);
         Tenant t = p == null ? Tenant.defaultTenant() : Tenant.of(p);
         Map<String, Object> out = new LinkedHashMap<>(status);
+        if (Demo.DAILY_LIMIT > 0 || Demo.DAILY_LIMIT_PER_IP > 0) out.put("chatToday", Demo.usage());
         synchronized (t.status) { out.putAll(t.status); }
         json(ex, 200, out);
     }
@@ -280,7 +283,9 @@ public final class App {
         JsonNode b;
         try { b = M.readTree(ex.getRequestBody()); } catch (Exception e) { json(ex, 400, Map.of("error", "Invalid request")); return; }
         String user = b.path("username").asText(""), pass = b.path("password").asText("");
-        Access.User u = Access.signInRequired() ? Access.check(user, pass) : new Access.User(user, "", true, true, Tenant.DEFAULT_ID);
+        Access.User u;
+        if (Demo.OPEN && b.path("demo").asBoolean(false)) { user = Demo.USER; u = Access.USERS.get(Demo.USER); }   // "Continue as demo user"
+        else u = Access.signInRequired() ? Access.check(user, pass) : new Access.User(user, "", true, true, Tenant.DEFAULT_ID);
         if (u != null) {
             failures.remove(ip);
             byte[] raw = new byte[32];
@@ -435,6 +440,10 @@ public final class App {
 
     static void staticFile(HttpExchange ex) throws IOException {
         String p = ex.getRequestURI().getPath();
+        if (Demo.warming() && (p.equals("/") || p.equals("/index.html") || p.equals("/login") || p.equals("/login.html"))) {
+            Demo.startingPage(ex);   // after a cold start: a page that waits for the data to load, then reloads
+            return;
+        }
         if (p.equals("/login")) p = "/login.html";
         boolean open = p.equals("/login.html") || p.equals("/favicon.svg");
         if (!open && !authorized(ex)) return;
@@ -570,6 +579,8 @@ public final class App {
             for (JsonNode m : saved.path("messages")) history.add(m);
             history.add(question);
         }
+        String capped = Demo.takeQuestion(clientIp(ex));
+        if (capped != null) { json(ex, 429, Map.of("error", capped)); return; }
         if (history.size() > 20) history = history.subList(history.size() - 20, history.size());
         ex.getResponseHeaders().set("Content-Type", "text/event-stream");
         ex.getResponseHeaders().set("Cache-Control", "no-cache");

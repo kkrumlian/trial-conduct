@@ -92,7 +92,7 @@ final class WhatIf {
             List<String> studies = tools.studyIds();
             if (!studies.contains(sid)) throw new Imports.UserError(400, "Study " + sid + " is not in its bundle");
             long t2 = System.nanoTime();
-            Map<String, Map<String, Tools.Hit>> baseline = hits(tools, sid, studies);
+            Map<String, Map<String, Tools.Hit>> baseline = baseline(tools, sid, studies, base, asOf);   // cached per bundle, study and date
             secs.put("rulesBaseline", secs(t2));
 
             // 3. forward: the new version, with visits on or after its effective date bound to it
@@ -164,6 +164,28 @@ final class WhatIf {
             if (db != null) db.close();
             if (!keep) deleteTree(work);
         }
+    }
+
+    /** The study's rule hits before the amendment, by bundle content, study and as-of date: the same for every run on them. */
+    private static final Map<String, Map<String, Map<String, Tools.Hit>>> BASELINES = new ConcurrentHashMap<>();
+
+    private static Map<String, Map<String, Tools.Hit>> baseline(Tools tools, String sid, List<String> studies, Path bundle, LocalDate asOf) throws IOException {
+        String key;
+        try (InputStream in = Files.newInputStream(bundle)) {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[1 << 16];
+            for (int n; (n = in.read(buf)) > 0; ) md.update(buf, 0, n);
+            key = HexFormat.of().formatHex(md.digest()) + "|" + sid + "|" + asOf;
+        } catch (java.security.NoSuchAlgorithmException e) {
+            return hits(tools, sid, studies);
+        }
+        Map<String, Map<String, Tools.Hit>> b = BASELINES.get(key);
+        if (b == null) {
+            b = hits(tools, sid, studies);
+            if (BASELINES.size() > 50) BASELINES.clear();   // a handful of bundles and dates in practice
+            BASELINES.put(key, b);
+        }
+        return b;
     }
 
     /** Every rule's hits that belong to the study, by rule then focus (one hit per problem, like the findings store). */
@@ -276,8 +298,11 @@ final class WhatIf {
     }
 
     // ------------------------------------------------------------------ a tenant's run
-    /** Who may run a what-if: admins (see the PRD's open question on roles). Anyone who sees the study may view a saved one. */
-    static boolean mayRun(Access.Principal p) { return p.admin(); }
+    /**
+     * Who may run a what-if: admins (see the PRD's open question on roles), and the demo user unless DEMO_WHATIF=false
+     * (a run replays the study in a throwaway sandbox). Anyone who sees the study may view a saved one.
+     */
+    static boolean mayRun(Access.Principal p) { return p.admin() || (Demo.WHATIF && Demo.isDemoUser(p)); }
 
     /** Runs a delta against one of the tenant's studies, as of the date its findings are evaluated as of. */
     static Map<String, Object> run(Tenant t, Map<String, Object> delta, Access.Principal p) throws Exception {

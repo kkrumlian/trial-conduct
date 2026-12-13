@@ -1,0 +1,11 @@
+# Builds the app image from the repository root and pushes it to Artifact Registry.
+# Used by deploy.sh:  gcloud builds submit --config app/cloudrun/cloudbuild.yaml --substitutions _IMAGE=...,_CORE=...
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "app/Dockerfile", "--build-arg", "CT_CORE_COMMIT=${_CORE}", "-t", "${_IMAGE}", "."]
+images: ["${_IMAGE}"]
+substitutions:
+  _IMAGE: ""
+  _CORE: unknown
+options:
+  machineType: E2_HIGHCPU_8

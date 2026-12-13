@@ -545,27 +545,50 @@ public final class Tools {
     record Hit(String rule, String severity, String focus, String detail, List<String> evidence) { }
 
     /** Runs every rule (or one) as of this Tools' date and returns every row, in a stable order. Null if the rule is unknown. */
+    /** Threads for running the rules; each rule is one read-only query, so they can run side by side. */
+    static final int RULE_THREADS = Math.max(1, Integer.parseInt(App.env("RULE_THREADS", String.valueOf(Runtime.getRuntime().availableProcessors()))));
+    private static final java.util.concurrent.ExecutorService RULE_POOL = java.util.concurrent.Executors.newFixedThreadPool(RULE_THREADS, r -> {
+        Thread t = new Thread(r, "rules");
+        t.setDaemon(true);
+        return t;
+    });
+
     List<Hit> ruleHits(String rule) {
-        List<Hit> out = new ArrayList<>();
-        boolean known = false;
+        List<String[]> checks = new ArrayList<>();   // {rule id, cypher}
         for (String c : checksText.split(";\\s*\\n")) {
             if (!c.contains("MATCH")) continue;
             Matcher m = Pattern.compile("'([a-z0-9-]+)' AS rule").matcher(c);
             String rid = m.find() ? m.group(1) : "?";
             if (rule != null && !rid.equals(rule)) continue;
-            known = true;
-            for (var r : q(c.strip())) {
-                List<Object> vals = new ArrayList<>(r.values());   // by name, with the column order as a fallback
-                Object focus = r.containsKey("focus") ? r.get("focus") : vals.size() > 2 ? vals.get(2) : null;
-                Object detail = r.containsKey("detail") ? r.get("detail") : vals.size() > 3 ? vals.get(3) : null;
-                List<String> ev = new ArrayList<>();
-                if (r.get("evidence") instanceof Collection<?> e) for (Object x : e) if (x != null) ev.add(String.valueOf(x));
-                out.add(new Hit(rid, String.valueOf(r.get("severity")), focus == null ? null : String.valueOf(focus),
-                        detail == null ? null : String.valueOf(detail), ev));
-            }
+            checks.add(new String[]{rid, c.strip()});
         }
-        if (rule != null && !known) return null;
+        if (rule != null && checks.isEmpty()) return null;
+        List<java.util.concurrent.Future<List<Hit>>> parts = new ArrayList<>();
+        for (String[] c : checks) parts.add(RULE_POOL.submit(() -> hitsOf(c[0], c[1])));
+        List<Hit> out = new ArrayList<>();
+        try {
+            for (var f : parts) out.addAll(f.get());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while running the rules", e);
+        } catch (java.util.concurrent.ExecutionException e) {
+            throw e.getCause() instanceof RuntimeException re ? re : new IllegalStateException(e.getCause());
+        }
         out.sort(Comparator.comparing(Hit::rule).thenComparing(h -> String.valueOf(h.focus())).thenComparing(h -> String.valueOf(h.detail())));
+        return out;
+    }
+
+    private List<Hit> hitsOf(String rid, String cypher) {
+        List<Hit> out = new ArrayList<>();
+        for (var r : q(cypher)) {
+            List<Object> vals = new ArrayList<>(r.values());   // by name, with the column order as a fallback
+            Object focus = r.containsKey("focus") ? r.get("focus") : vals.size() > 2 ? vals.get(2) : null;
+            Object detail = r.containsKey("detail") ? r.get("detail") : vals.size() > 3 ? vals.get(3) : null;
+            List<String> ev = new ArrayList<>();
+            if (r.get("evidence") instanceof Collection<?> e) for (Object x : e) if (x != null) ev.add(String.valueOf(x));
+            out.add(new Hit(rid, String.valueOf(r.get("severity")), focus == null ? null : String.valueOf(focus),
+                    detail == null ? null : String.valueOf(detail), ev));
+        }
         return out;
     }
 

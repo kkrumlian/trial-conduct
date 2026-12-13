@@ -31,6 +31,8 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline
 button{font:inherit;font-weight:600;border:0;border-radius:9px;padding:11px;background:var(--accent);color:var(--accent-ink);cursor:pointer}
 button[disabled]{opacity:.55;cursor:default}
 .error{background:var(--err-soft);color:var(--err);border-radius:8px;padding:8px 10px;font-size:14px}
+.alt{width:100%;background:transparent;color:var(--accent);border:1px solid var(--accent)}
+.hint{margin:6px 0 0;color:var(--muted);font-size:12px;text-align:center}
 .foot{margin:0;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:12px}
 .foot code{font-family:var(--mono);font-size:11.5px}
 </style>
@@ -45,6 +47,10 @@ button[disabled]{opacity:.55;cursor:default}
     <div class="error" id="err" hidden></div>
     <button id="b" type="submit">Sign in</button>
   </form>
+  <div id="demo" hidden>
+    <button id="d" type="button" class="alt">Continue as demo user</button>
+    <p class="hint">Synthetic study data. Chat questions are capped per day.</p>
+  </div>
   <p class="foot">The username and password are set by whoever runs this app (<code>APP_USER</code> and <code>APP_PASSWORD</code>). Data shown is synthetic.</p>
 </main>
 <script>
@@ -62,6 +68,22 @@ f.addEventListener("submit", async e => {
   } catch { err.textContent = "Can't reach the server. Check that the app is running."; err.hidden = false; }
   btn.disabled = false; btn.textContent = "Sign in";
 });
+// a public demo (DEMO_OPEN): one click signs in as the shared demo user
+fetch("/api/login-options").then(r => r.json()).then(o => {
+  if (!o.demoOpen) return;
+  document.getElementById("demo").hidden = false;
+  const d = document.getElementById("d");
+  d.addEventListener("click", async () => {
+    d.disabled = true; d.textContent = "Opening the demo…"; err.hidden = true;
+    try {
+      const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ demo: true }) });
+      if (r.ok) { location.replace("/" + (location.hash || "")); return; }
+      err.textContent = (await r.json().catch(() => ({}))).error || "Sign-in failed."; err.hidden = false;
+    } catch { err.textContent = "Can't reach the server."; err.hidden = false; }
+    d.disabled = false; d.textContent = "Continue as demo user";
+  });
+  if (new URLSearchParams(location.search).has("demo")) d.click();   // the project site's "Try the demo" link: /login?demo
+}).catch(() => {});
 </script>
 </body>
 </html>
