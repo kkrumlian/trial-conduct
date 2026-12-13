@@ -64,7 +64,9 @@ OPENAI_API_KEY=sk-... APP_PASSWORD=change-me java -jar target/open-ct-chat.jar  
 | Variable | Default | Meaning |
 |---|---|---|
 | `OPENAI_API_KEY` | (none) | your key; without it the chat page is off and the rest (Graph, ODM files, `/mcp`) still works |
-| `OPENAI_MODEL` | `gpt-4.1` | any chat model with function calling on your account |
+| `OPENAI_MODEL` | `gpt-6.2-sol` | any model with function calling on your account |
+| `OPENAI_API` | `responses` | `responses` calls `/v1/responses` (newer models need it for function tools); `chat` calls `/v1/chat/completions`, for gateways that only offer that |
+| `OPENAI_REASONING_EFFORT` | `low` | `low`, `medium`, `high` for reasoning models; ignored for gpt-4.x; blank leaves it out |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | for Azure OpenAI or a gateway that speaks the same API |
 | `APP_USER` / `APP_PASSWORD` | `admin` / (none) | browser login (in the default tenant); set a password before exposing the app |
 | `APP_USER_ROLE` | `admin` | that user's access: `admin` (unblinded, and may add, hide and delete studies), `unblinded` or `blinded` |

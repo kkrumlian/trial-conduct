@@ -54,7 +54,11 @@ public final class App {
     static final boolean ARCADEDB_ALLOW_WIPE = Boolean.parseBoolean(env("ARCADEDB_ALLOW_WIPE", "false")); // remote: lets LOAD_ON_START=always wipe
     static final String OPENAI_KEY = env("OPENAI_API_KEY", "");
     static final String OPENAI_BASE = env("OPENAI_BASE_URL", "https://api.openai.com/v1").replaceAll("/+$", "");
-    static final String MODEL = env("OPENAI_MODEL", "gpt-4.1");
+    static final String MODEL = env("OPENAI_MODEL", "gpt-6.2-sol");
+    // "responses" (default) calls /v1/responses, which newer models need for function tools; "chat" keeps /v1/chat/completions
+    // for OpenAI-compatible gateways that only offer that
+    static final String OPENAI_API = env("OPENAI_API", "responses");
+    static final String REASONING_EFFORT = env("OPENAI_REASONING_EFFORT", "low");   // reasoning models only; blank to leave it out
     // dates: live studies are evaluated as of today in CT_TIMEZONE; demo studies (synthetic data) as of the fixed CT_AS_OF
     static final LocalDate DEMO_AS_OF = LocalDate.parse(env("CT_AS_OF", "2026-11-27"));
     static final ZoneId ZONE = env("CT_TIMEZONE", "").isBlank() ? ZoneId.systemDefault() : ZoneId.of(env("CT_TIMEZONE", ""));
@@ -670,8 +674,75 @@ public final class App {
         out.flush();
     }
 
+    /** One model turn. Takes and returns the chat-completions shape; with OPENAI_API=responses it goes through /v1/responses. */
     static JsonNode openai(ObjectNode req) throws Exception {
-        HttpRequest r = HttpRequest.newBuilder(URI.create(OPENAI_BASE + "/chat/completions"))
+        if (!OPENAI_API.equals("responses")) return post("/chat/completions", req);
+        return fromResponses(post("/responses", toResponses(req)));
+    }
+
+    /** chat-completions request (model, messages, tools, tool_choice) to a Responses API request. */
+    static ObjectNode toResponses(ObjectNode req) {
+        ObjectNode r = M.createObjectNode().put("model", req.path("model").asText()).put("store", false);
+        ArrayNode input = r.putArray("input");
+        for (JsonNode m : req.path("messages")) {
+            String role = m.path("role").asText();
+            if (role.equals("tool")) {
+                input.addObject().put("type", "function_call_output").put("call_id", m.path("tool_call_id").asText())
+                        .put("output", m.path("content").asText(""));
+                continue;
+            }
+            String content = m.path("content").isTextual() ? m.path("content").asText() : "";
+            if (!content.isEmpty()) input.addObject().put("role", role).put("content", content);
+            for (JsonNode c : m.path("tool_calls"))
+                input.addObject().put("type", "function_call").put("call_id", c.path("id").asText())
+                        .put("name", c.path("function").path("name").asText())
+                        .put("arguments", c.path("function").path("arguments").asText("{}"));
+        }
+        if (req.has("tools")) {
+            ArrayNode tools = r.putArray("tools");
+            for (JsonNode t : req.path("tools")) {
+                ObjectNode f = ((ObjectNode) t.path("function")).deepCopy();
+                f.put("type", "function");
+                tools.add(f);
+            }
+        }
+        if (req.has("tool_choice")) r.set("tool_choice", req.get("tool_choice"));
+        if (!REASONING_EFFORT.isBlank() && reasoningModel(r.path("model").asText()))
+            r.putObject("reasoning").put("effort", REASONING_EFFORT);
+        return r;
+    }
+
+    /** gpt-4.x and gpt-3.5 take no reasoning settings; the o-series and gpt-5 on do. */
+    static boolean reasoningModel(String model) {
+        return !(model.startsWith("gpt-4") || model.startsWith("gpt-3"));
+    }
+
+    /** Responses API result back to the chat-completions shape the chat loop reads. */
+    static JsonNode fromResponses(JsonNode resp) {
+        StringBuilder text = new StringBuilder();
+        ArrayNode calls = M.createArrayNode();
+        for (JsonNode item : resp.path("output")) {
+            String type = item.path("type").asText();
+            if (type.equals("message")) {
+                for (JsonNode c : item.path("content")) if (c.path("type").asText().equals("output_text")) text.append(c.path("text").asText());
+            } else if (type.equals("function_call")) {
+                ObjectNode c = calls.addObject().put("id", item.path("call_id").asText()).put("type", "function");
+                c.putObject("function").put("name", item.path("name").asText()).put("arguments", item.path("arguments").asText("{}"));
+            }
+        }
+        ObjectNode out = M.createObjectNode();
+        ObjectNode msg = out.putArray("choices").addObject().putObject("message").put("role", "assistant");
+        if (text.length() > 0 || calls.isEmpty()) msg.put("content", text.toString()); else msg.putNull("content");
+        if (!calls.isEmpty()) msg.set("tool_calls", calls);
+        JsonNode u = resp.path("usage");
+        out.putObject("usage").put("prompt_tokens", u.path("input_tokens").asInt())
+                .put("completion_tokens", u.path("output_tokens").asInt()).put("total_tokens", u.path("total_tokens").asInt())
+                .put("reasoning_tokens", u.path("output_tokens_details").path("reasoning_tokens").asInt());
+        return out;
+    }
+
+    static JsonNode post(String path, ObjectNode req) throws Exception {
+        HttpRequest r = HttpRequest.newBuilder(URI.create(OPENAI_BASE + path))
                 .timeout(Duration.ofSeconds(120))
                 .header("Authorization", "Bearer " + OPENAI_KEY)
                 .header("Content-Type", "application/json")
