@@ -301,6 +301,7 @@ public final class App {
                     + (secureRequest(ex) ? "; Secure" : ""));
             Access.Principal who = Access.Principal.of(u, u.unblinded(), "session");
             log("sign-in: " + user + " (" + who.role() + ", tenant " + u.tenant() + ") from " + ip);
+            if (Demo.isDemoUser(who)) Notify.demoSignIn(ip, ex.getRequestHeaders().getFirst("X-Forwarded-For"), ex.getRequestHeaders().getFirst("User-Agent"));   // NTFY_TOPIC: push alert
             json(ex, 200, Map.of("ok", true, "user", user, "access", who.role()));
         } else {
             f[0]++;
