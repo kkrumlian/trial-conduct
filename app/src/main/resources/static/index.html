@@ -9,12 +9,13 @@
 :root{
   --bg:#f4f6f7; --panel:#ffffff; --ink:#15232b; --muted:#5d6d75; --line:#d6dde1; --accent:#0e6f74; --accent-ink:#ffffff;
   --accent-soft:#dcefef; --user:#e8eef1; --code:#eef2f3; --ok:#1f7a3f; --warn:#9a5b00; --err:#b3261e; --err-soft:#fbe3e1;
+  --composer:#dcefef; --composer-line:#9cc9ca; --composer-muted:#3f5a60;
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark){:root{
   --bg:#0f171b; --panel:#16222a; --ink:#e3ebee; --muted:#93a4ac; --line:#2a3a43; --accent:#4fc1c4; --accent-ink:#0f171b;
-  --accent-soft:#123536; --user:#1d2c34; --code:#101b21; --ok:#5fd08a; --warn:#f0a540; --err:#ff8a80; --err-soft:#3d1c1a; color-scheme:dark}}
+  --accent-soft:#123536; --user:#1d2c34; --code:#101b21; --ok:#5fd08a; --warn:#f0a540; --err:#ff8a80; --err-soft:#3d1c1a; --composer:#123536; --composer-line:#2d6264; --composer-muted:#a9bec4; color-scheme:dark}}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans);display:flex;flex-direction:row}
@@ -185,9 +186,12 @@ button.tc-metric.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--
   #tc-print-root .tc-long{max-width:none}
 }
 .error{background:var(--err-soft);color:var(--err);border-radius:8px;padding:8px 12px;font-size:14px}
-footer{border-top:1px solid var(--line);background:var(--panel);padding:12px max(16px,env(safe-area-inset-left)) calc(12px + env(safe-area-inset-bottom))}
+footer{border-top:2px solid var(--accent);background:var(--composer);box-shadow:0 -6px 16px -8px rgba(0,0,0,.18);padding:12px max(16px,env(safe-area-inset-left)) calc(12px + env(safe-area-inset-bottom));position:relative;z-index:1}
 form{max-width:880px;margin:0 auto;display:flex;gap:8px;align-items:flex-end}
 textarea{flex:1;min-width:0;resize:none;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit;color:var(--ink);background:var(--bg);max-height:200px}
+footer textarea{border-color:var(--composer-line);background:var(--panel);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+footer textarea:focus{border-color:var(--accent)}
+footer .hint{color:var(--composer-muted)}
 button.send{all:unset;cursor:pointer;background:var(--accent);color:var(--accent-ink);border-radius:10px;padding:10px 16px;font-weight:600}
 button.send[disabled]{opacity:.45;cursor:default}
 header h1{white-space:nowrap}
