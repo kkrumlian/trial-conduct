@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **Faster rule checks.** Core rewrites the three slowest rule queries (`duplicate-visit-occurrence`,
+  `compliance-out-of-range`, `compliance-no-deviation`) with the same results; a full rule pass drops from about 5 s to
+  1 s on 2 CPUs, which speeds up Amendment What-If, the findings refresh at startup and each day, and `run_rule_checks`.
 - **Licences.** The application is under the Business Source License 1.1 (production use on your own trials allowed;
   no hosted service or resale; converts to Apache 2.0 on 2030-12-08). Trial Conduct Core is under Apache 2.0. Added
   THIRD-PARTY-NOTICES.md and CONTRIBUTING.md (DCO sign-off); the core submodule URL is now HTTPS.
