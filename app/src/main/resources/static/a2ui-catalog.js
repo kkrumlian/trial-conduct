@@ -277,6 +277,7 @@
     delta: CommonSchemas.DynamicValue, design: CommonSchemas.DynamicValue, problems: z.array(z.string()).optional(),
     canRun: z.boolean().optional(), asOf: z.string().optional(), runs: CommonSchemas.DynamicValue.optional(),
     runAction: z.object({ name: z.string(), study: z.string(), draft: z.string() }) }) };
+  const RUN_GIVE_UP = 300;   // seconds before the editor stops waiting for a run's answer and lets the user try again
   const CHANGE_TYPES = [["window", "Change a window"], ["addActivity", "Add a procedure"], ["removeActivity", "Remove a procedure"],
     ["addVisit", "Add a visit"], ["removeVisit", "Remove a visit"], ["dose", "Change a dose"], ["eligibility", "Eligibility"]];
   const KEEP = { window: ["visit", "day", "before", "after"], addActivity: ["visit", "activity", "name"], removeActivity: ["visit", "activity"],
@@ -285,9 +286,25 @@
   const num = v => v === "" || v === null || v === undefined ? undefined : Number(v);
   class DeltaEditor extends A2uiLitElement {
     static tagName = "tc-delta-editor";
-    static properties = { work: { state: true }, sent: { state: true } };
+    static properties = { work: { state: true }, sent: { state: true }, secs: { state: true }, progress: { state: true }, failed: { state: true } };
     api = DeltaEditorApi;
-    constructor() { super(); this.work = null; this.sent = false; }
+    constructor() { super(); this.work = null; this.sent = false; this.secs = 0; this.progress = null; this.failed = null; this.onDone = e => this.done(e.detail); }
+    connectedCallback() { super.connectedCallback(); window.addEventListener("tc-action-done", this.onDone); }
+    disconnectedCallback() { super.disconnectedCallback?.(); window.removeEventListener("tc-action-done", this.onDone); this.stopTimer(); }
+    stopTimer() { clearInterval(this.timer); this.timer = null; }
+    // While a run is out: count the seconds and ask the server which step it is on (GET /api/whatif/progress, cheap).
+    // The page that sent the action fires tc-action-done when the answer is in; on success the panel is replaced anyway.
+    async tick() {
+      this.secs = Math.round((Date.now() - this.started) / 1000);
+      if (this.secs >= RUN_GIVE_UP) { this.stopTimer(); this.sent = false;
+        this.failed = `No answer after ${RUN_GIVE_UP / 60} minutes. It may still finish: look for it under "Runs from this draft" later, or run it again.`; return; }
+      try { const r = await fetch("/api/whatif/progress"); const j = r.ok ? await r.json() : null; if (this.sent && j?.running) this.progress = j.progress; } catch { /* the count still shows */ }
+    }
+    done(d) {
+      if (!d || d.name !== "run_whatif" || !this.sent) return;
+      this.stopTimer(); this.sent = false; this.progress = null;
+      if (!d.ok) this.failed = d.error || "The what-if failed.";
+    }
     init(p) { if (!this.work) { this.original = JSON.stringify(p.delta || {}); this.work = JSON.parse(this.original); if (!Array.isArray(this.work.changes)) this.work.changes = []; } }
     set(field, value) { this.work = { ...this.work, [field]: value }; }
     setChange(i, field, value) {
@@ -325,7 +342,8 @@
     }
     run(p) {
       if (this.sent) return;
-      this.sent = true; setTimeout(() => { this.sent = false; }, 3000);
+      this.sent = true; this.failed = null; this.progress = null; this.secs = 0; this.started = Date.now();
+      this.stopTimer(); this.timer = setInterval(() => this.tick(), 1000);
       const a = p.runAction;
       this.context.dispatchAction({ event: { name: a.name, context: { study: a.study, draft: a.draft, delta: JSON.stringify(this.clean()) } } });
     }
@@ -405,9 +423,14 @@
           ${edited ? html`<button type="button" @click=${() => this.reset()}>Undo my edits</button>` : nothing}
           <button type="button" class="primary" ?disabled=${block || this.sent} @click=${() => this.run(p)}
             title=${!p.canRun ? "Only an admin can run a what-if" : block ? "Fix the draft first" : "Replays the study with this draft in a sandbox (about 20 seconds)"}>
-            ${this.sent ? "Running…" : "Run what-if"}</button>
-          <span class="tc-dim">${p.canRun ? "Runs in a sandbox: the study's data doesn't change." : "Only an admin can run it."}</span>
+            ${this.sent ? html`<span class="tc-spin" aria-hidden="true"></span>Running…` : "Run what-if"}</button>
+          ${this.sent ? nothing : html`<span class="tc-dim">${p.canRun ? "Runs in a sandbox: the study's data doesn't change." : "Only an admin can run it."}</span>`}
         </div>
+        ${this.sent ? html`<p class="tc-de-run" role="status" aria-live="polite">
+          <span><b>${this.progress ? `Step ${this.progress.step} of ${this.progress.steps}: ${this.progress.stage}` : "Starting the what-if"}</b>
+          <span class="tc-dim"> · ${this.secs} s${this.secs < 45 ? " (usually about 20 s)" : ", taking longer than usual but still running"}. The study's data doesn't change.</span></span>
+          ${this.progress ? html`<progress max=${this.progress.steps} .value=${this.progress.step - 0.5}></progress>` : html`<progress></progress>`}</p>` : nothing}
+        ${this.failed ? html`<p class="tc-de-fail" role="alert">The what-if didn't run: ${this.failed}</p>` : nothing}
         ${local.length || server.length ? html`<ul class="tc-de-issues" role="status">${[...local, ...server.filter(s => !local.includes(s))].map(s => html`<li>${s}</li>`)}</ul>` : nothing}
         ${edited ? html`<p class="tc-dim">Edited: the server checks the draft again when you run it.</p>` : nothing}
         ${runs.length ? html`<p class="tc-dim">Runs from this draft: ${runs.map((r, i) => html`${i ? ", " : ""}<button type="button" class="tc-link"

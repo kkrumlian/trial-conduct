@@ -41,6 +41,10 @@ final class WhatIf {
 
     static final boolean ENABLED = Boolean.parseBoolean(App.env("WHATIF_ENABLED", "true"));
     private static final Map<String, ReentrantLock> RUNNING = new ConcurrentHashMap<>();
+    /** What the tenant's running what-if is doing now, for the page to show while it waits: {stage, step, steps, startedAt}. */
+    private static final Map<String, Map<String, Object>> PROGRESS = new ConcurrentHashMap<>();
+    static final List<String> STAGES = List.of("Building the amendment", "Copying the study into a sandbox", "Running the rules on the study as it is",
+            "Applying the amendment and running the rules again", "Running the rules as if the new windows had always applied", "Comparing the results");
     static final List<String> LENSES = List.of("forwardNew", "forwardClosed", "avoided", "hindsightNew");
 
     // ------------------------------------------------------------------ the sandbox run
@@ -52,6 +56,12 @@ final class WhatIf {
      */
     static Map<String, Object> simulate(BundleSource studyBundle, Map<String, Object> delta, LocalDate asOf, Path work,
                                         boolean keep, Consumer<String> log) throws Exception {
+        return simulate(studyBundle, delta, asOf, work, keep, log, i -> { });
+    }
+
+    /** As above; {@code onStep} is told the index in {@link #STAGES} of each step as it starts. */
+    static Map<String, Object> simulate(BundleSource studyBundle, Map<String, Object> delta, LocalDate asOf, Path work,
+                                        boolean keep, Consumer<String> log, java.util.function.IntConsumer onStep) throws Exception {
         long t0 = System.nanoTime();
         Map<String, Object> secs = new LinkedHashMap<>();
         Files.createDirectories(work);
@@ -63,6 +73,7 @@ final class WhatIf {
         EmbeddedDb db = null;
         try {
             // 1. the delta bundle, from the importer
+            onStep.accept(0);
             List<String> cmd = List.of(Imports.PYTHON, Imports.importer().toString(), "--core", Imports.coreDir().toString(),
                     "--amend", deltaFile.toString(), "--base", base.toString(), "--out", deltaBundle.toString(), "--report", report.toString());
             ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(logFile.toFile());
@@ -84,6 +95,7 @@ final class WhatIf {
             secs.put("delta", secs(t0));
 
             // 2. baseline: the study as it is
+            onStep.accept(1);
             long t1 = System.nanoTime();
             db = new EmbeddedDb(work.resolve("graph"));
             try (InputStream in = Files.newInputStream(base)) { BundleLoader.load(db, in, log); }
@@ -91,11 +103,13 @@ final class WhatIf {
             Tools tools = new Tools(db, asOf);
             List<String> studies = tools.studyIds();
             if (!studies.contains(sid)) throw new Imports.UserError(400, "Study " + sid + " is not in its bundle");
+            onStep.accept(2);
             long t2 = System.nanoTime();
             Map<String, Map<String, Tools.Hit>> baseline = baseline(tools, sid, studies, base, asOf);   // cached per bundle, study and date
             secs.put("rulesBaseline", secs(t2));
 
             // 3. forward: the new version, with visits on or after its effective date bound to it
+            onStep.accept(3);
             JsonNode db2;
             try (InputStream in = new GZIPInputStream(Files.newInputStream(deltaBundle))) { db2 = App.M.readTree(in); }
             try (InputStream in = Files.newInputStream(deltaBundle)) { BundleLoader.load(db, in, log); }
@@ -115,11 +129,13 @@ final class WhatIf {
                 siteOf.put(String.valueOf(r.get("k")), r.get("site") == null ? null : String.valueOf(r.get("site")));
 
             // 4. hindsight: the window changes as if they had always applied
+            onStep.accept(4);
             stage(db, db2.path("amendment").path("hindsight"));
             long t4 = System.nanoTime();
             Map<String, Map<String, Tools.Hit>> hindsight = hits(tools, sid, studies);
             secs.put("rulesHindsight", secs(t4));
 
+            onStep.accept(5);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("study", sid);
             out.put("asOf", asOf.toString());
@@ -320,7 +336,9 @@ final class WhatIf {
             String id = newId();
             Path work = t.dir.resolve("whatif").resolve(id);
             BundleSource src = Tenant.STARTUP_BUNDLE.equals(bundle) ? t::startupBundle : () -> Files.newInputStream(Path.of(String.valueOf(bundle)));
-            Map<String, Object> r = simulate(src, delta, t.asOf(sid), work, false, App::log);
+            String started = Instant.now().toString();
+            Map<String, Object> r = simulate(src, delta, t.asOf(sid), work, false, App::log,
+                    i -> PROGRESS.put(t.id, Map.of("stage", STAGES.get(i), "step", i + 1, "steps", STAGES.size(), "startedAt", started, "study", sid)));
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("id", id);
             out.put("ranBy", p.user());
@@ -330,6 +348,7 @@ final class WhatIf {
             save(t, out);
             return out;
         } finally {
+            PROGRESS.remove(t.id);
             lock.unlock();
         }
     }
@@ -439,6 +458,11 @@ final class WhatIf {
             if (!t.ready()) { App.json(ex, 503, Map.of("error", "The database is still loading.")); return; }
             String[] parts = ex.getRequestURI().getPath().replaceAll("/+$", "").split("/");   // "", api, whatif, {id}
             if ("GET".equals(ex.getRequestMethod())) {
+                if (parts.length == 4 && parts[3].equals("progress")) {   // GET /api/whatif/progress: the running what-if's step, if any
+                    Map<String, Object> pr = mayRun(p) ? PROGRESS.get(t.id) : null;
+                    App.json(ex, 200, pr == null ? Map.of("running", false) : Map.of("running", true, "progress", pr));
+                    return;
+                }
                 if (parts.length > 3) {
                     Map<String, Object> r = load(t, null, parts[3]);
                     if (r == null) { App.json(ex, 404, Map.of("error", "No such what-if")); return; }
